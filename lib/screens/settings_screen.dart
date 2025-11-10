@@ -209,6 +209,25 @@ class SettingsScreen extends StatelessWidget {
     }
   }
 
+  void _showAppInfo(BuildContext context) {
+    showAboutDialog(
+      context: context,
+      applicationName: 'AppMobie',
+      applicationVersion: '1.0.0',
+      applicationIcon: const CircleAvatar(child: Text('A')),
+      children: const [
+        SizedBox(height: 8),
+        Text('AppMobie - Ứng dụng Phân tích CV và định hướng nghề nghiệp.'),
+        SizedBox(height: 8),
+        Text(
+          'Phiên bản này hiển thị danh sách việc làm, cho phép thêm công việc mẫu, thay đổi thông tin người dùng và quản lý tài khoản.',
+        ),
+        SizedBox(height: 8),
+        Text('Liên hệ: support@appmobie.example'),
+      ],
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     return ListView(
@@ -242,7 +261,7 @@ class SettingsScreen extends StatelessWidget {
         ListTile(
           leading: const Icon(Icons.info_outline),
           title: const Text('Thông tin ứng dụng'),
-          onTap: () {},
+          onTap: () => _showAppInfo(context),
         ),
         const SizedBox(height: 8),
         ListTile(
