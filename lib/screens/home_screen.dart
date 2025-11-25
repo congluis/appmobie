@@ -1,9 +1,9 @@
 import 'dart:async';
 import 'dart:io';
-
-import 'package:cloud_firestore/cloud_firestore.dart';
-import 'package:firebase_auth/firebase_auth.dart';
+import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_storage/firebase_storage.dart';
+import 'package:firebase_auth/firebase_auth.dart';
+import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
 
@@ -30,6 +30,14 @@ class _HomeScreenState extends State<HomeScreen> {
   final List<List<Job>> _cachedPages = [];
   final List<DocumentSnapshot<Object?>?> _pageLastDocs = [];
 
+  // search & filter
+  String _searchQuery = '';
+  String? _filterCompany;
+  String? _filterLocation;
+  int? _salaryMin; // assumed in same unit as displayed (e.g., millions)
+  int? _salaryMax;
+  Timer? _searchDebounce;
+
   // scroll control: để điều hướng khi đổi trang (không bị cuộn sâu)
   final ScrollController _mainScrollCtrl = ScrollController();
   final GlobalKey _jobsSectionKey = GlobalKey();
@@ -55,6 +63,7 @@ class _HomeScreenState extends State<HomeScreen> {
   @override
   void dispose() {
     _userSub.cancel();
+    _searchDebounce?.cancel();
     _mainScrollCtrl.dispose();
     super.dispose();
   }
@@ -96,38 +105,62 @@ class _HomeScreenState extends State<HomeScreen> {
     }
   }
 
-  Future<void> _pickAndUploadAvatar() async {
-    final picker = ImagePicker();
-    final picked = await picker.pickImage(
-      source: ImageSource.gallery,
-      maxWidth: 1200,
-      imageQuality: 80,
-    );
-    if (picked == null) return;
-    final uid = user?.uid;
-    if (uid == null) return;
+  Future<void> _pickAndUploadAvatar(File pickedFile) async {
+    final user = FirebaseAuth.instance.currentUser;
+    if (user == null) {
+      if (mounted)
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(const SnackBar(content: Text('Vui lòng đăng nhập')));
+      return;
+    }
 
-    setState(() => _uploading = true);
     try {
-      final file = File(picked.path);
-      final ref = FirebaseStorage.instance.ref().child('avatars/$uid.jpg');
-      await ref.putFile(file);
+      final app = Firebase.app();
+      debugPrint(
+        'DEBUG UPLOAD: projectId=${app.options.projectId} storageBucket=${app.options.storageBucket}',
+      );
+
+      // dùng default instance (tránh dùng instanceFor nếu storageBucket sai)
+      final storage = FirebaseStorage.instance;
+      final path = 'avatars/${user.uid}.jpg';
+      final ref = storage.ref().child(path);
+      debugPrint(
+        'DEBUG UPLOAD: uploadPath=${ref.fullPath} fileExists=${await pickedFile.exists()} size=${await pickedFile.length()}',
+      );
+
+      final task = ref.putFile(pickedFile);
+      task.snapshotEvents.listen((s) {
+        debugPrint(
+          'DEBUG UPLOAD: state=${s.state} ${s.bytesTransferred}/${s.totalBytes}',
+        );
+      });
+
+      final snap = await task.whenComplete(() {});
+      debugPrint('DEBUG UPLOAD: completed state=${snap.state}');
+
       final url = await ref.getDownloadURL();
-      await user?.updatePhotoURL(url);
-      await user?.reload();
-      setState(() => user = FirebaseAuth.instance.currentUser);
+      debugPrint('DEBUG UPLOAD: url=$url');
+
+      await user.updatePhotoURL(url);
+      await user.reload();
+      if (mounted) setState(() {});
       if (mounted)
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(content: Text('Đã cập nhật ảnh đại diện')),
         );
-    } catch (e) {
-      debugPrint('Upload avatar error: $e');
+    } on FirebaseException catch (e, st) {
+      debugPrint('DEBUG UPLOAD FirebaseException: ${e.code} ${e.message}\n$st');
+      if (mounted)
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Lỗi tải ảnh: ${e.message ?? e.code}')),
+        );
+    } catch (e, st) {
+      debugPrint('DEBUG UPLOAD unexpected: $e\n$st');
       if (mounted)
         ScaffoldMessenger.of(
           context,
-        ).showSnackBar(const SnackBar(content: Text('Không thể tải lên ảnh.')));
-    } finally {
-      if (mounted) setState(() => _uploading = false);
+        ).showSnackBar(SnackBar(content: Text('Không thể tải lên ảnh')));
     }
   }
 
@@ -198,12 +231,297 @@ class _HomeScreenState extends State<HomeScreen> {
 
       // clear cache and reload first page to show new item
       _clearCacheAndReload();
-    } catch (e) {
+    } on FirebaseException catch (e, st) {
+      debugPrint('AddJob FirebaseException: ${e.code} ${e.message}\n$st');
+      if (mounted)
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('Lỗi lưu việc làm: ${e.code} ${e.message ?? ''}'),
+          ),
+        );
+    } catch (e, st) {
+      debugPrint('AddJob unexpected error: $e\n$st');
       if (mounted)
         ScaffoldMessenger.of(
           context,
         ).showSnackBar(SnackBar(content: Text('Lỗi lưu việc làm: $e')));
     }
+  }
+
+  // parse salary string to an integer for filtering.
+  // Strategy: extract all numbers from the string, convert to ints, and
+  // return their average (rounded). If none found, return null.
+  int? _parseSalaryToInt(String salaryStr) {
+    try {
+      final matches = RegExp(r"(\d+)").allMatches(salaryStr);
+      if (matches.isEmpty) return null;
+      final values = matches.map((m) => int.parse(m.group(0)!)).toList();
+      final avg = values.reduce((a, b) => a + b) / values.length;
+      return avg.round();
+    } catch (_) {
+      return null;
+    }
+  }
+
+  Future<void> _showFilterMenu() async {
+    final companyCtrl = TextEditingController(text: _filterCompany ?? '');
+    final locationCtrl = TextEditingController(text: _filterLocation ?? '');
+    final minCtrl = TextEditingController(text: _salaryMin?.toString() ?? '');
+    final maxCtrl = TextEditingController(text: _salaryMax?.toString() ?? '');
+
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(16)),
+      ),
+      builder: (ctx) {
+        return Padding(
+          padding: EdgeInsets.only(
+            bottom: MediaQuery.of(ctx).viewInsets.bottom,
+            left: 16,
+            right: 16,
+            top: 16,
+          ),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  const Text(
+                    'Bộ lọc',
+                    style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
+                  ),
+                  TextButton(
+                    onPressed: () {
+                      // clear all
+                      companyCtrl.text = '';
+                      locationCtrl.text = '';
+                      minCtrl.text = '';
+                      maxCtrl.text = '';
+                    },
+                    child: const Text('Xóa'),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 8),
+              TextField(
+                controller: companyCtrl,
+                decoration: const InputDecoration(
+                  labelText: 'Công ty (tên hoặc phần tên)',
+                ),
+              ),
+              const SizedBox(height: 8),
+              TextField(
+                controller: locationCtrl,
+                decoration: const InputDecoration(
+                  labelText: 'Địa điểm (tên hoặc phần tên)',
+                ),
+              ),
+              const SizedBox(height: 8),
+              Row(
+                children: [
+                  Expanded(
+                    child: TextField(
+                      controller: minCtrl,
+                      keyboardType: TextInputType.number,
+                      decoration: const InputDecoration(labelText: 'Lương min'),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: TextField(
+                      controller: maxCtrl,
+                      keyboardType: TextInputType.number,
+                      decoration: const InputDecoration(labelText: 'Lương max'),
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 12),
+              Row(
+                children: [
+                  Expanded(
+                    child: OutlinedButton(
+                      onPressed: () {
+                        // cancel / close
+                        Navigator.of(ctx).pop();
+                      },
+                      child: const Text('Hủy'),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: ElevatedButton(
+                      onPressed: () {
+                        // apply filters
+                        setState(() {
+                          _filterCompany = companyCtrl.text.trim().isEmpty
+                              ? null
+                              : companyCtrl.text.trim();
+                          _filterLocation = locationCtrl.text.trim().isEmpty
+                              ? null
+                              : locationCtrl.text.trim();
+                          _salaryMin = int.tryParse(minCtrl.text.trim());
+                          _salaryMax = int.tryParse(maxCtrl.text.trim());
+                          _cachedPages.clear();
+                          _pageLastDocs.clear();
+                          _currentPage = 0;
+                          _hasMore = true;
+                        });
+                        Navigator.of(ctx).pop();
+                        _loadPage(0);
+                      },
+                      child: const Text('Áp dụng'),
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 16),
+            ],
+          ),
+        );
+      },
+    );
+  }
+
+  Widget _buildFilterChips() {
+    final chips = <Widget>[];
+    if (_filterCompany != null) {
+      chips.add(
+        Padding(
+          padding: const EdgeInsets.only(right: 6),
+          child: InputChip(
+            label: Text('Công ty: ${_filterCompany!}'),
+            onDeleted: () {
+              setState(() {
+                _filterCompany = null;
+                _cachedPages.clear();
+                _pageLastDocs.clear();
+                _currentPage = 0;
+                _hasMore = true;
+              });
+              _loadPage(0);
+            },
+          ),
+        ),
+      );
+    }
+    if (_filterLocation != null) {
+      chips.add(
+        Padding(
+          padding: const EdgeInsets.only(right: 6),
+          child: InputChip(
+            label: Text('Địa điểm: ${_filterLocation!}'),
+            onDeleted: () {
+              setState(() {
+                _filterLocation = null;
+                _cachedPages.clear();
+                _pageLastDocs.clear();
+                _currentPage = 0;
+                _hasMore = true;
+              });
+              _loadPage(0);
+            },
+          ),
+        ),
+      );
+    }
+    if (_salaryMin != null || _salaryMax != null) {
+      final label = '${_salaryMin ?? '-'} - ${_salaryMax ?? '-'}';
+      chips.add(
+        Padding(
+          padding: const EdgeInsets.only(right: 6),
+          child: InputChip(
+            label: Text('Lương: $label'),
+            onDeleted: () {
+              setState(() {
+                _salaryMin = null;
+                _salaryMax = null;
+                _cachedPages.clear();
+                _pageLastDocs.clear();
+                _currentPage = 0;
+                _hasMore = true;
+              });
+              _loadPage(0);
+            },
+          ),
+        ),
+      );
+    }
+
+    if (chips.isEmpty) return const SizedBox.shrink();
+    return Padding(
+      padding: const EdgeInsets.only(top: 12, bottom: 8),
+      child: Wrap(children: chips),
+    );
+  }
+
+  Widget _buildSearchBar() {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
+          children: [
+            Expanded(
+              child: TextField(
+                decoration: InputDecoration(
+                  hintText: 'Tìm theo tên việc, công ty, địa điểm...',
+                  prefixIcon: const Icon(Icons.search),
+                  suffixIcon: _searchQuery.isNotEmpty
+                      ? IconButton(
+                          icon: const Icon(Icons.clear),
+                          onPressed: () {
+                            _searchDebounce?.cancel();
+                            setState(() {
+                              _searchQuery = '';
+                              _cachedPages.clear();
+                              _pageLastDocs.clear();
+                              _currentPage = 0;
+                              _hasMore = true;
+                            });
+                            _loadPage(0);
+                          },
+                        )
+                      : null,
+                ),
+                onChanged: (v) {
+                  _searchDebounce?.cancel();
+                  _searchDebounce = Timer(
+                    const Duration(milliseconds: 350),
+                    () {
+                      setState(() {
+                        _searchQuery = v.trim();
+                        _cachedPages.clear();
+                        _pageLastDocs.clear();
+                        _currentPage = 0;
+                        _hasMore = true;
+                      });
+                      _loadPage(0);
+                    },
+                  );
+                },
+              ),
+            ),
+            const SizedBox(width: 8),
+            Material(
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(8),
+              ),
+              color: Theme.of(context).colorScheme.surface,
+              child: IconButton(
+                icon: const Icon(Icons.filter_list),
+                tooltip: 'Bộ lọc',
+                onPressed: _showFilterMenu,
+              ),
+            ),
+          ],
+        ),
+        _buildFilterChips(),
+      ],
+    );
   }
 
   void _showJobDetail(Job job) {
@@ -227,9 +545,115 @@ class _HomeScreenState extends State<HomeScreen> {
             onPressed: () => Navigator.pop(ctx),
             child: const Text('Đóng'),
           ),
+          TextButton(
+            onPressed: () async {
+              Navigator.pop(ctx);
+              await _applyToJob(job);
+            },
+            child: const Text('Ứng tuyển'),
+          ),
         ],
       ),
     );
+  }
+
+  Future<void> _applyToJob(Job job) async {
+    final currentUser = FirebaseAuth.instance.currentUser;
+    if (currentUser == null) {
+      if (mounted)
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Vui lòng đăng nhập để ứng tuyển')),
+        );
+      return;
+    }
+
+    // Check duplicate application
+    try {
+      final existing = await FirebaseFirestore.instance
+          .collection('JobApplications')
+          .where('jobId', isEqualTo: job.id)
+          .where('applicantId', isEqualTo: currentUser.uid)
+          .limit(1)
+          .get();
+
+      if (existing.docs.isNotEmpty) {
+        if (mounted)
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(content: Text('Bạn đã ứng tuyển công việc này rồi')),
+          );
+        return;
+      }
+    } catch (e, st) {
+      debugPrint('Check existing application failed: $e\n$st');
+      // continue to allow applying (will rely on backend/rules to prevent duplicates if necessary)
+    }
+
+    final messageCtrl = TextEditingController();
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Ứng tuyển'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text('Ứng tuyển: ${job.title} — ${job.company}'),
+            const SizedBox(height: 8),
+            TextField(
+              controller: messageCtrl,
+              maxLines: 4,
+              decoration: const InputDecoration(
+                hintText: 'Thêm lời nhắn / CV tóm tắt (không bắt buộc)',
+                border: OutlineInputBorder(),
+              ),
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Hủy'),
+          ),
+          ElevatedButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Gửi'),
+          ),
+        ],
+      ),
+    );
+
+    if (ok != true) return;
+
+    try {
+      final docRef = await FirebaseFirestore.instance
+          .collection('JobApplications')
+          .add({
+            'jobId': job.id,
+            'jobTitle': job.title,
+            'jobCompany': job.company,
+            'applicantId': currentUser.uid,
+            'applicantName': currentUser.displayName ?? '',
+            'applicantEmail': currentUser.email ?? '',
+            'message': messageCtrl.text.trim(),
+            'createdAt': FieldValue.serverTimestamp(),
+          });
+
+      if (mounted)
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Đã gửi hồ sơ (id: ${docRef.id})')),
+        );
+    } on FirebaseException catch (e, st) {
+      debugPrint('Apply FirebaseException: ${e.code} ${e.message}\n$st');
+      if (mounted)
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Lỗi gửi hồ sơ: ${e.message ?? e.code}')),
+        );
+    } catch (e, st) {
+      debugPrint('Apply unexpected: $e\n$st');
+      if (mounted)
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(const SnackBar(content: Text('Không thể gửi hồ sơ')));
+    }
   }
 
   // pagination
@@ -250,6 +674,12 @@ class _HomeScreenState extends State<HomeScreen> {
           .orderBy('createdAt', descending: true)
           .limit(_pageSize);
 
+      // Note: do NOT apply server-side equality filters for Company/Location
+      // because we want partial (contains) matches and combining where()
+      // with orderBy('createdAt') may require composite indexes. Instead we
+      // fetch the page ordered by createdAt and apply company/location
+      // filtering client-side (substring, case-insensitive).
+
       if (pageIndex > 0) {
         if (_pageLastDocs.length >= pageIndex &&
             _pageLastDocs[pageIndex - 1] != null) {
@@ -262,10 +692,52 @@ class _HomeScreenState extends State<HomeScreen> {
 
       final snap = await q.get();
       final docs = snap.docs;
-      final jobs = docs.map((d) {
+      var jobs = docs.map((d) {
         final data = d.data();
         return Job.fromMap(d.id, data);
       }).toList();
+
+      // client-side filters: company/location substring match (partial)
+      if (_filterCompany != null && _filterCompany!.isNotEmpty) {
+        final fc = _filterCompany!.toLowerCase();
+        jobs = jobs
+            .where((job) => job.company.toLowerCase().contains(fc))
+            .toList();
+      }
+      if (_filterLocation != null && _filterLocation!.isNotEmpty) {
+        final fl = _filterLocation!.toLowerCase();
+        jobs = jobs
+            .where((job) => job.location.toLowerCase().contains(fl))
+            .toList();
+      }
+
+      // client-side search: tokenized search across title/company/location
+      if (_searchQuery.isNotEmpty) {
+        final tokens = _searchQuery
+            .toLowerCase()
+            .split(RegExp(r'\s+'))
+            .where((t) => t.isNotEmpty)
+            .toList();
+        if (tokens.isNotEmpty) {
+          jobs = jobs.where((job) {
+            final hay = '${job.title} ${job.company} ${job.location}'
+                .toLowerCase();
+            // require that every token appears somewhere (AND semantics)
+            return tokens.every((tk) => hay.contains(tk));
+          }).toList();
+        }
+      }
+
+      // salary filter (client-side): try to parse numeric values and filter
+      if (_salaryMin != null || _salaryMax != null) {
+        jobs = jobs.where((job) {
+          final s = _parseSalaryToInt(job.salary);
+          if (s == null) return false;
+          if (_salaryMin != null && s < _salaryMin!) return false;
+          if (_salaryMax != null && s > _salaryMax!) return false;
+          return true;
+        }).toList();
+      }
 
       _cachedPages.add(jobs);
       _pageLastDocs.add(docs.isNotEmpty ? docs.last : null);
@@ -371,20 +843,22 @@ class _HomeScreenState extends State<HomeScreen> {
               alignment: Alignment.bottomRight,
               children: [
                 GestureDetector(
-                  onTap: _pickAndUploadAvatar,
+                  onTap: () async {
+                    final picker = ImagePicker();
+                    final picked = await picker.pickImage(
+                      source: ImageSource.gallery,
+                      maxWidth: 1200,
+                      imageQuality: 80,
+                    );
+                    if (picked == null) return;
+                    setState(() => _uploading = true);
+                    await _pickAndUploadAvatar(File(picked.path));
+                    setState(() => _uploading = false);
+                  },
                   child: CircleAvatar(
                     radius: 36,
                     backgroundImage: avatarUrl != null
                         ? NetworkImage(avatarUrl)
-                        : null,
-                    child: avatarUrl == null
-                        ? Text(
-                            (email.isNotEmpty ? email[0] : 'U').toUpperCase(),
-                            style: const TextStyle(
-                              fontSize: 24,
-                              fontWeight: FontWeight.bold,
-                            ),
-                          )
                         : null,
                   ),
                 ),
@@ -406,7 +880,18 @@ class _HomeScreenState extends State<HomeScreen> {
                       shape: const CircleBorder(),
                       child: InkWell(
                         customBorder: const CircleBorder(),
-                        onTap: _pickAndUploadAvatar,
+                        onTap: () async {
+                          final picker = ImagePicker();
+                          final picked = await picker.pickImage(
+                            source: ImageSource.gallery,
+                            maxWidth: 1200,
+                            imageQuality: 80,
+                          );
+                          if (picked == null) return;
+                          setState(() => _uploading = true);
+                          await _pickAndUploadAvatar(File(picked.path));
+                          setState(() => _uploading = false);
+                        },
                         child: const Padding(
                           padding: EdgeInsets.all(6),
                           child: Icon(Icons.camera_alt, size: 18),
@@ -558,10 +1043,12 @@ class _HomeScreenState extends State<HomeScreen> {
             alignment: Alignment.centerRight,
             child: OutlinedButton.icon(
               icon: const Icon(Icons.add),
-              label: const Text('Thêm việc (debug)'),
+              label: const Text('Thêm việc'),
               onPressed: _showAddJobDialog,
             ),
           ),
+          const SizedBox(height: 12),
+          _buildSearchBar(),
           const SizedBox(height: 12),
           _buildJobsList(),
         ],

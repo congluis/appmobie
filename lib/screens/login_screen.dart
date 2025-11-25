@@ -92,6 +92,11 @@ class _LoginScreenState extends State<LoginScreen> {
                   const SizedBox(height: 12),
                   TextButton(
                     onPressed: () =>
+                        Navigator.pushNamed(context, Routes.resetPassword),
+                    child: const Text('Quên mật khẩu?'),
+                  ),
+                  TextButton(
+                    onPressed: () =>
                         Navigator.pushNamed(context, Routes.register),
                     child: const Text('Chưa có tài khoản? Đăng ký'),
                   ),

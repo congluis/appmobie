@@ -1,0 +1,31 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Specific rules for JobCareers collection
+    match /JobCareers/{jobId} {
+      // Public read access
+      allow read: if true;
+
+      // Allow create only for authenticated users and only when ownerId matches
+      // and required fields are present (basic type checks).
+      allow create: if request.auth != null
+        && request.resource.data.ownerId == request.auth.uid
+        && request.resource.data.keys().hasAll(['Company','Job','Location','Salary','createdAt','ownerId'])
+        && request.resource.data.Company is string
+        && request.resource.data.Job is string
+        && request.resource.data.Location is string
+        && request.resource.data.Salary is string;
+
+      // Allow update/delete only by the document owner
+      allow update, delete: if request.auth != null
+        && resource.data.ownerId == request.auth.uid;
+    }
+
+    // Fallback: allow public reads but deny writes to other paths
+    match /{document=**} {
+      allow read: if true;
+      allow write: if false;
+    }
+  }
+}

@@ -18,7 +18,10 @@ class Job {
       id: id,
       company: (m['Company'] ?? m['company'] ?? '') as String,
       title: (m['Job'] ?? m['job'] ?? '') as String,
-      location: (m['Location'] ?? m['location'] ?? '') as String,
+      // support multiple possible field names for location used by seed/console
+      location:
+          (m['Location'] ?? m['location'] ?? m['Rental'] ?? m['rental'] ?? '')
+              as String,
       salary: (m['Salary'] ?? m['salary'] ?? '') as String,
     );
   }

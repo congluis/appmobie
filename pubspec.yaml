@@ -30,6 +30,8 @@ dependencies:
 
   # Lưu an toàn
   flutter_secure_storage: ^9.2.2
+  # Open URLs (used by admin to open CV links)
+  url_launcher: ^6.1.7
 dev_dependencies:
   flutter_test:
     sdk: flutter

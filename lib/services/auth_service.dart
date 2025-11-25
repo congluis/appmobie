@@ -46,6 +46,11 @@ class AuthService {
     await _storage.delete(key: 'email');
   }
 
+  Future<void> resetPassword(String email) async {
+    // sử dụng FirebaseAuth
+    await FirebaseAuth.instance.sendPasswordResetEmail(email: email);
+  }
+
   // Future<void> signOut() async {
   //   await _auth.signOut();
   // }

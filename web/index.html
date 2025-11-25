@@ -33,6 +33,18 @@
   <link rel="manifest" href="manifest.json">
 </head>
 <body>
+  <!-- PDF.js (required by pdfx package) -->
+  <script src="https://unpkg.com/pdfjs-dist@2.16.105/build/pdf.min.js"></script>
+  <script>
+    // Set workerSrc so pdf.js can load its worker from the CDN
+    try {
+      if (window && window['pdfjsLib']) {
+        window['pdfjsLib'].GlobalWorkerOptions.workerSrc = 'https://unpkg.com/pdfjs-dist@2.16.105/build/pdf.worker.min.js';
+      }
+    } catch (e) {
+      console.warn('Could not set pdfjs workerSrc', e);
+    }
+  </script>
   <script src="flutter_bootstrap.js" async></script>
 </body>
 </html>
