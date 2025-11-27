@@ -1,25 +1,60 @@
 rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
+    // Helper: admin check (available to all matches)
+    function isAdmin() {
+      return request.auth != null && (
+        (request.auth.token.admin == true)
+        || get(/databases/$(database)/documents/admin/$(request.auth.uid)).exists()
+      );
+    }
 
     // Specific rules for JobCareers collection
     match /JobCareers/{jobId} {
       // Public read access
       allow read: if true;
 
-      // Allow create only for authenticated users and only when ownerId matches
-      // and required fields are present (basic type checks).
+      // Allow create if the authenticated user is the owner (ownerId == auth.uid)
+      // OR the authenticated user is an admin (custom claim or exists in /admin/{uid}).
+      // Also require the expected fields and basic types.
       allow create: if request.auth != null
-        && request.resource.data.ownerId == request.auth.uid
+        && (
+          request.resource.data.ownerId == request.auth.uid
+          || isAdmin()
+        )
         && request.resource.data.keys().hasAll(['Company','Job','Location','Salary','createdAt','ownerId'])
         && request.resource.data.Company is string
         && request.resource.data.Job is string
         && request.resource.data.Location is string
         && request.resource.data.Salary is string;
 
-      // Allow update/delete only by the document owner
+      // Allow update/delete by the document owner OR by admin users (custom claim or admin doc)
       allow update, delete: if request.auth != null
-        && resource.data.ownerId == request.auth.uid;
+        && (
+          resource.data.ownerId == request.auth.uid
+          || isAdmin()
+        );
+    }
+
+    // Rules for job applications: allow authenticated users to CREATE an application
+    // for a job, requiring that the applicantId equals the authenticated UID.
+    match /JobApplications/{appId} {
+      // allow anyone to read applications? By default only allow applicant and admins
+      allow read: if request.auth != null && (
+        resource.data.applicantId == request.auth.uid || isAdmin()
+      );
+
+      allow create: if request.auth != null
+        && request.resource.data.applicantId == request.auth.uid
+        && request.resource.data.keys().hasAll(['jobId','applicantId','applicantName','applicantEmail','createdAt'])
+        && request.resource.data.jobId is string
+        && request.resource.data.applicantId is string
+        && request.resource.data.applicantEmail is string;
+
+      // allow the applicant or admin to update status or delete (optional)
+      allow update, delete: if request.auth != null && (
+        resource.data.applicantId == request.auth.uid || isAdmin()
+      );
     }
 
     // Fallback: allow public reads but deny writes to other paths

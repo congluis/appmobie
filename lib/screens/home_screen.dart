@@ -1,11 +1,14 @@
 import 'dart:async';
 import 'dart:io';
+import 'dart:typed_data';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_storage/firebase_storage.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
+import 'package:file_picker/file_picker.dart';
+import 'package:firebase_storage/firebase_storage.dart' as fb_storage;
 
 import '../models/job.dart';
 import '../widgets/quickaction.dart';
@@ -20,6 +23,8 @@ class HomeScreen extends StatefulWidget {
 class _HomeScreenState extends State<HomeScreen> {
   User? user;
   bool _uploading = false;
+  bool _isAdmin = false;
+  bool _checkingAdmin = false;
   late final StreamSubscription<User?> _userSub;
 
   // pagination
@@ -47,25 +52,22 @@ class _HomeScreenState extends State<HomeScreen> {
     super.initState();
     user = FirebaseAuth.instance.currentUser;
     _userSub = FirebaseAuth.instance.userChanges().listen(
-      (u) {
+      (u) async {
         if (!mounted) return;
         setState(() => user = u);
+        if (u != null) {
+          await _checkAdmin(u.uid);
+        } else {
+          if (mounted) setState(() => _isAdmin = false);
+        }
       },
       onError: (e, st) {
         debugPrint('userChanges error: $e\n$st');
       },
     );
-
+    if (user != null) _checkAdmin(user!.uid);
     // load first page
     _loadPage(0);
-  }
-
-  @override
-  void dispose() {
-    _userSub.cancel();
-    _searchDebounce?.cancel();
-    _mainScrollCtrl.dispose();
-    super.dispose();
   }
 
   Future<void> _editDisplayName() async {
@@ -102,6 +104,31 @@ class _HomeScreenState extends State<HomeScreen> {
             context,
           ).showSnackBar(SnackBar(content: Text('Lỗi cập nhật tên: $e')));
       }
+    }
+  }
+
+  @override
+  void dispose() {
+    _userSub.cancel();
+    _searchDebounce?.cancel();
+    _mainScrollCtrl.dispose();
+    super.dispose();
+  }
+
+  Future<void> _checkAdmin(String uid) async {
+    if (!mounted) return;
+    setState(() => _checkingAdmin = true);
+    try {
+      final doc = await FirebaseFirestore.instance
+          .collection('admin')
+          .doc(uid)
+          .get();
+      if (!mounted) return;
+      setState(() => _isAdmin = doc.exists);
+    } catch (e) {
+      if (mounted) setState(() => _isAdmin = false);
+    } finally {
+      if (mounted) setState(() => _checkingAdmin = false);
     }
   }
 
@@ -162,6 +189,83 @@ class _HomeScreenState extends State<HomeScreen> {
           context,
         ).showSnackBar(SnackBar(content: Text('Không thể tải lên ảnh')));
     }
+  }
+
+  // Upload CV helper: tries configured storage bucket first, then falls back
+  // to the default instance. Returns download URL on success, otherwise null.
+  Future<String?> _uploadCvBytesOrFile({
+    Uint8List? bytes,
+    String? path,
+    required String jobId,
+    required String filename,
+  }) async {
+    final app = Firebase.app();
+    final configuredBucket = app.options.storageBucket ?? '';
+    final tried = <String>[];
+
+    // prepare candidate storage instances
+    final candidates = <fb_storage.FirebaseStorage>[];
+    if (configuredBucket.isNotEmpty) {
+      try {
+        candidates.add(
+          fb_storage.FirebaseStorage.instanceFor(bucket: configuredBucket),
+        );
+      } catch (e) {
+        debugPrint('instanceFor($configuredBucket) creation failed: $e');
+      }
+    }
+    candidates.add(fb_storage.FirebaseStorage.instance);
+
+    for (final storage in candidates) {
+      try {
+        final safeName = filename.replaceAll(RegExp(r'[^0-9A-Za-z._-]'), '_');
+        final now = DateTime.now().millisecondsSinceEpoch;
+        final fname = '${now}_$safeName';
+        final ref = storage.ref().child('applications/$jobId/$fname');
+        tried.add(ref.fullPath);
+
+        fb_storage.UploadTask uploadTask;
+        if (bytes != null)
+          uploadTask = ref.putData(bytes);
+        else
+          uploadTask = ref.putFile(File(path!));
+
+        uploadTask.snapshotEvents.listen((s) {
+          debugPrint(
+            'CV upload(${ref.fullPath}) state=${s.state} ${s.bytesTransferred}/${s.totalBytes}',
+          );
+        });
+
+        final snap = await uploadTask;
+        if (snap.state == fb_storage.TaskState.success) {
+          try {
+            final url = await ref.getDownloadURL();
+            debugPrint(
+              'Uploaded to ${ref.fullPath}, url=$url (app.bucket=${app.options.storageBucket})',
+            );
+            return url;
+          } on fb_storage.FirebaseException catch (e, st) {
+            debugPrint(
+              'getDownloadURL failed for ${ref.fullPath}: ${e.code} ${e.message}\n$st',
+            );
+            // try next candidate
+            continue;
+          }
+        } else {
+          debugPrint(
+            'Upload task finished with state ${snap.state} for ${ref.fullPath}',
+          );
+          continue;
+        }
+      } catch (e, st) {
+        debugPrint('Upload attempt failed for storage candidate: $e\n$st');
+        continue;
+      }
+    }
+
+    // all attempts failed
+    if (tried.isNotEmpty) debugPrint('Tried uploads: ${tried.join(', ')}');
+    return null;
   }
 
   Future<void> _showAddJobDialog() async {
@@ -589,35 +693,142 @@ class _HomeScreenState extends State<HomeScreen> {
     }
 
     final messageCtrl = TextEditingController();
+    String? cvUrl;
+    String? cvName;
+    bool uploadingCv = false;
+
     final ok = await showDialog<bool>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Ứng tuyển'),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Text('Ứng tuyển: ${job.title} — ${job.company}'),
-            const SizedBox(height: 8),
-            TextField(
-              controller: messageCtrl,
-              maxLines: 4,
-              decoration: const InputDecoration(
-                hintText: 'Thêm lời nhắn / CV tóm tắt (không bắt buộc)',
-                border: OutlineInputBorder(),
-              ),
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setState) {
+          return AlertDialog(
+            title: const Text('Ứng tuyển'),
+            content: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text('Ứng tuyển: ${job.title} — ${job.company}'),
+                const SizedBox(height: 8),
+                TextField(
+                  controller: messageCtrl,
+                  maxLines: 4,
+                  decoration: const InputDecoration(
+                    hintText: 'Thêm lời nhắn / CV tóm tắt (không bắt buộc)',
+                    border: OutlineInputBorder(),
+                  ),
+                ),
+                const SizedBox(height: 8),
+                Row(
+                  children: [
+                    ElevatedButton.icon(
+                      icon: const Icon(Icons.attach_file),
+                      label: const Text('Đính kèm CV'),
+                      onPressed: uploadingCv
+                          ? null
+                          : () async {
+                              // pick a file (pdf/doc)
+                              final result = await FilePicker.platform.pickFiles(
+                                type: FileType.custom,
+                                allowedExtensions: [
+                                  'pdf',
+                                  'doc',
+                                  'docx',
+                                  'png',
+                                  'jpg',
+                                ],
+                                withData:
+                                    true, // try to ensure bytes are available on web
+                              );
+                              if (result == null || result.files.isEmpty)
+                                return;
+                              final file = result.files.first;
+                              final bytes = file.bytes;
+                              final path = file.path;
+                              if (bytes == null && path == null) return;
+                              if (!mounted) return;
+                              setState(() => uploadingCv = true);
+                              try {
+                                final url = await _uploadCvBytesOrFile(
+                                  bytes: bytes == null
+                                      ? null
+                                      : Uint8List.fromList(bytes),
+                                  path: path,
+                                  jobId: job.id,
+                                  filename: file.name,
+                                );
+                                if (url != null) {
+                                  cvUrl = url;
+                                  cvName = file.name;
+                                  if (mounted)
+                                    ScaffoldMessenger.of(context).showSnackBar(
+                                      const SnackBar(
+                                        content: Text('Đã tải CV lên'),
+                                      ),
+                                    );
+                                } else {
+                                  if (mounted)
+                                    ScaffoldMessenger.of(context).showSnackBar(
+                                      const SnackBar(
+                                        content: Text(
+                                          'Không thể tải CV. Kiểm tra storageBucket và Storage rules.',
+                                        ),
+                                      ),
+                                    );
+                                }
+                              } catch (e, st) {
+                                debugPrint(
+                                  'CV upload unexpected error: $e\n$st',
+                                );
+                                if (mounted)
+                                  ScaffoldMessenger.of(context).showSnackBar(
+                                    SnackBar(content: Text('Lỗi tải CV: $e')),
+                                  );
+                              } finally {
+                                if (mounted)
+                                  setState(() => uploadingCv = false);
+                              }
+                            },
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Row(
+                        children: [
+                          Expanded(
+                            child: Text(
+                              cvName ?? 'Chưa đính kèm CV',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ),
+                          if (uploadingCv)
+                            const Padding(
+                              padding: EdgeInsets.only(left: 8.0),
+                              child: SizedBox(
+                                width: 18,
+                                height: 18,
+                                child: CircularProgressIndicator(
+                                  strokeWidth: 2,
+                                ),
+                              ),
+                            ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+              ],
             ),
-          ],
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx, false),
-            child: const Text('Hủy'),
-          ),
-          ElevatedButton(
-            onPressed: () => Navigator.pop(ctx, true),
-            child: const Text('Gửi'),
-          ),
-        ],
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(ctx, false),
+                child: const Text('Hủy'),
+              ),
+              ElevatedButton(
+                onPressed: uploadingCv ? null : () => Navigator.pop(ctx, true),
+                child: const Text('Gửi'),
+              ),
+            ],
+          );
+        },
       ),
     );
 
@@ -635,6 +846,8 @@ class _HomeScreenState extends State<HomeScreen> {
             'applicantEmail': currentUser.email ?? '',
             'message': messageCtrl.text.trim(),
             'createdAt': FieldValue.serverTimestamp(),
+            if (cvUrl != null) 'cvUrl': cvUrl,
+            if (cvName != null) 'cvName': cvName,
           });
 
       if (mounted)
@@ -1041,11 +1254,19 @@ class _HomeScreenState extends State<HomeScreen> {
           const SizedBox(height: 24),
           Align(
             alignment: Alignment.centerRight,
-            child: OutlinedButton.icon(
-              icon: const Icon(Icons.add),
-              label: const Text('Thêm việc'),
-              onPressed: _showAddJobDialog,
-            ),
+            child: _checkingAdmin
+                ? const SizedBox(
+                    width: 24,
+                    height: 24,
+                    child: CircularProgressIndicator(strokeWidth: 2),
+                  )
+                : (_isAdmin
+                      ? OutlinedButton.icon(
+                          icon: const Icon(Icons.add),
+                          label: const Text('Thêm việc'),
+                          onPressed: _showAddJobDialog,
+                        )
+                      : const SizedBox.shrink()),
           ),
           const SizedBox(height: 12),
           _buildSearchBar(),

@@ -42,6 +42,7 @@ class _AdminBootstrapState extends State<AdminBootstrap> {
     if (_initialized) return const AdminApp();
     return MaterialApp(
       title: 'AppMobie Admin',
+      debugShowCheckedModeBanner: false,
       theme: ThemeData(useMaterial3: true),
       home: Scaffold(
         appBar: AppBar(title: const Text('AppMobie Admin')),
@@ -97,6 +98,7 @@ class AdminApp extends StatelessWidget {
   Widget build(BuildContext context) {
     return MaterialApp(
       title: 'AppMobie Admin',
+      debugShowCheckedModeBanner: false,
       theme: ThemeData(useMaterial3: true),
       home: const AdminHome(),
     );

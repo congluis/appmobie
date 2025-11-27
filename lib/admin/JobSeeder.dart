@@ -332,7 +332,10 @@ class JobSeeder {
   ];
 
   // Ghi nhiều document theo batch, chunk size <= 500
-  static Future<void> seedJobs(List<Map<String, dynamic>> jobs) async {
+  static Future<void> seedJobs(
+    List<Map<String, dynamic>> jobs, {
+    String? ownerId,
+  }) async {
     final col = FirebaseFirestore.instance.collection('JobCareers');
     const int chunkSize = 400; // an toàn < 500
     for (var i = 0; i < jobs.length; i += chunkSize) {
@@ -341,6 +344,7 @@ class JobSeeder {
       for (final job in chunk) {
         final docRef = col.doc(); // tự tạo id
         final data = {...job, 'createdAt': FieldValue.serverTimestamp()};
+        if (ownerId != null) data['ownerId'] = ownerId;
         batch.set(docRef, data);
       }
       await batch.commit();
@@ -349,5 +353,6 @@ class JobSeeder {
   }
 
   // Tiện ích: seed mẫu có sẵn
-  static Future<void> seedSampleJobs() async => seedJobs(_sampleJobs);
+  static Future<void> seedSampleJobs({String? ownerId}) async =>
+      seedJobs(_sampleJobs, ownerId: ownerId);
 }

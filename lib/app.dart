@@ -10,6 +10,9 @@ import 'screens/login_screen.dart';
 // 👉 đặt global ở đây để nơi khác có thể đổi theme
 final themeModeNotifier = ValueNotifier<ThemeMode>(ThemeMode.system);
 
+// Global navigator key so services can show UI (SnackBar) from background listeners
+final GlobalKey<NavigatorState> navigatorKey = GlobalKey<NavigatorState>();
+
 class MyApp extends StatelessWidget {
   const MyApp({super.key});
 
@@ -22,6 +25,7 @@ class MyApp extends StatelessWidget {
         final dark = buildDarkTheme();
         return MaterialApp(
           debugShowCheckedModeBanner: false,
+          navigatorKey: navigatorKey,
           title: 'Auth Starter',
           theme: light.copyWith(
             textTheme: GoogleFonts.interTextTheme(light.textTheme),
