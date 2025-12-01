@@ -199,73 +199,56 @@ class _HomeScreenState extends State<HomeScreen> {
     required String jobId,
     required String filename,
   }) async {
-    final app = Firebase.app();
-    final configuredBucket = app.options.storageBucket ?? '';
-    final tried = <String>[];
+    try {
+      final storage = fb_storage.FirebaseStorage.instance;
 
-    // prepare candidate storage instances
-    final candidates = <fb_storage.FirebaseStorage>[];
-    if (configuredBucket.isNotEmpty) {
-      try {
-        candidates.add(
-          fb_storage.FirebaseStorage.instanceFor(bucket: configuredBucket),
+      // Làm sạch tên file
+      final safeName = filename.replaceAll(RegExp(r'[^0-9A-Za-z._-]'), '_');
+      final now = DateTime.now().millisecondsSinceEpoch;
+      final fname = '${now}_$safeName';
+
+      // applications/{jobId}/{fname}
+      final ref = storage.ref().child('applications/$jobId/$fname');
+
+      fb_storage.UploadTask uploadTask;
+      if (bytes != null) {
+        // WEB / có bytes
+        uploadTask = ref.putData(bytes);
+      } else if (path != null) {
+        // mobile/desktop
+        uploadTask = ref.putFile(File(path));
+      } else {
+        debugPrint('Upload CV: bytes và path đều null');
+        return null;
+      }
+
+      // log quá trình upload
+      uploadTask.snapshotEvents.listen((s) {
+        debugPrint(
+          'CV upload(${ref.fullPath}) state=${s.state} '
+          '${s.bytesTransferred}/${s.totalBytes}',
         );
-      } catch (e) {
-        debugPrint('instanceFor($configuredBucket) creation failed: $e');
+      });
+
+      final snap = await uploadTask;
+
+      if (snap.state == fb_storage.TaskState.success) {
+        final url = await ref.getDownloadURL();
+        debugPrint('Uploaded CV to ${ref.fullPath}, url=$url');
+        return url;
+      } else {
+        debugPrint(
+          'CV upload finished with state ${snap.state} for ${ref.fullPath}',
+        );
+        return null;
       }
+    } on fb_storage.FirebaseException catch (e, st) {
+      debugPrint('CV upload FirebaseException: ${e.code} ${e.message}\n$st');
+      return null;
+    } catch (e, st) {
+      debugPrint('CV upload unexpected error: $e\n$st');
+      return null;
     }
-    candidates.add(fb_storage.FirebaseStorage.instance);
-
-    for (final storage in candidates) {
-      try {
-        final safeName = filename.replaceAll(RegExp(r'[^0-9A-Za-z._-]'), '_');
-        final now = DateTime.now().millisecondsSinceEpoch;
-        final fname = '${now}_$safeName';
-        final ref = storage.ref().child('applications/$jobId/$fname');
-        tried.add(ref.fullPath);
-
-        fb_storage.UploadTask uploadTask;
-        if (bytes != null)
-          uploadTask = ref.putData(bytes);
-        else
-          uploadTask = ref.putFile(File(path!));
-
-        uploadTask.snapshotEvents.listen((s) {
-          debugPrint(
-            'CV upload(${ref.fullPath}) state=${s.state} ${s.bytesTransferred}/${s.totalBytes}',
-          );
-        });
-
-        final snap = await uploadTask;
-        if (snap.state == fb_storage.TaskState.success) {
-          try {
-            final url = await ref.getDownloadURL();
-            debugPrint(
-              'Uploaded to ${ref.fullPath}, url=$url (app.bucket=${app.options.storageBucket})',
-            );
-            return url;
-          } on fb_storage.FirebaseException catch (e, st) {
-            debugPrint(
-              'getDownloadURL failed for ${ref.fullPath}: ${e.code} ${e.message}\n$st',
-            );
-            // try next candidate
-            continue;
-          }
-        } else {
-          debugPrint(
-            'Upload task finished with state ${snap.state} for ${ref.fullPath}',
-          );
-          continue;
-        }
-      } catch (e, st) {
-        debugPrint('Upload attempt failed for storage candidate: $e\n$st');
-        continue;
-      }
-    }
-
-    // all attempts failed
-    if (tried.isNotEmpty) debugPrint('Tried uploads: ${tried.join(', ')}');
-    return null;
   }
 
   Future<void> _showAddJobDialog() async {
