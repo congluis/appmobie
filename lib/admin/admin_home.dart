@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart' show kDebugMode, kIsWeb;
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:url_launcher/url_launcher.dart';
 import '../admin/JobSeeder.dart';
+import 'admin_cvs_page.dart';
 
 class AdminHome extends StatefulWidget {
   const AdminHome({super.key});
@@ -20,7 +21,15 @@ class _AdminHomeState extends State<AdminHome> {
   bool _isAdmin = false;
   bool _checkingAdmin = false;
 
-  late final List<Widget> _pages;
+  List<Widget> get pages {
+    final base = <Widget>[
+      const ManageJobsPage(),
+      const ResetPasswordPage(),
+      const NotificationsPage(),
+    ];
+    if (_isAdmin) base.add(const AdminCvsPage());
+    return base;
+  }
 
   @override
   void initState() {
@@ -30,7 +39,7 @@ class _AdminHomeState extends State<AdminHome> {
       _checkAdminAndRefresh(user.uid);
     }
 
-    _pages = const [ManageJobsPage(), ResetPasswordPage(), NotificationsPage()];
+    // pages are provided by the `pages` getter which adds AdminCvsPage when `_isAdmin` is true
   }
 
   Future<void> _checkAdminAndRefresh(String uid) async {
@@ -154,12 +163,7 @@ class _AdminHomeState extends State<AdminHome> {
                   }
                 },
               ),
-            if (_isAdmin)
-              IconButton(
-                icon: const Icon(Icons.folder_open),
-                tooltip: 'Admin CVs',
-                onPressed: () => Navigator.pushNamed(context, '/admin-cvs'),
-              ),
+            // Admin CVs moved to bottom navigation when user is admin
             IconButton(
               icon: const Icon(Icons.logout),
               onPressed: () async {
@@ -236,29 +240,63 @@ class _AdminHomeState extends State<AdminHome> {
           return LayoutBuilder(
             builder: (context, constraints) {
               final useRail = constraints.maxWidth >= 600;
-              final content = _pages[_selectedIndex];
+              final selected = _selectedIndex.clamp(0, pages.length - 1);
+              final content = pages[selected];
+
+              // build rail destinations and bottom nav items dynamically
+              final railDestinations = <NavigationRailDestination>[
+                const NavigationRailDestination(
+                  icon: Icon(Icons.work_outline),
+                  label: Text('Quản lý việc làm'),
+                ),
+                const NavigationRailDestination(
+                  icon: Icon(Icons.lock_reset),
+                  label: Text('Cấp lại mật khẩu'),
+                ),
+                const NavigationRailDestination(
+                  icon: Icon(Icons.notifications_active),
+                  label: Text('Tuyển dụng'),
+                ),
+              ];
+              final bottomItems = <BottomNavigationBarItem>[
+                const BottomNavigationBarItem(
+                  icon: Icon(Icons.work),
+                  label: 'Jobs',
+                ),
+                const BottomNavigationBarItem(
+                  icon: Icon(Icons.lock),
+                  label: 'Reset',
+                ),
+                const BottomNavigationBarItem(
+                  icon: Icon(Icons.notifications),
+                  label: 'Notifs',
+                ),
+              ];
+
+              if (_isAdmin) {
+                railDestinations.add(
+                  const NavigationRailDestination(
+                    icon: Icon(Icons.folder_open),
+                    label: Text('Quản lý CVs'),
+                  ),
+                );
+                bottomItems.add(
+                  const BottomNavigationBarItem(
+                    icon: Icon(Icons.folder),
+                    label: 'CVs',
+                  ),
+                );
+              }
+
               if (useRail) {
                 return Row(
                   children: [
                     NavigationRail(
-                      selectedIndex: _selectedIndex,
+                      selectedIndex: selected,
                       onDestinationSelected: (i) =>
                           setState(() => _selectedIndex = i),
                       labelType: NavigationRailLabelType.all,
-                      destinations: const [
-                        NavigationRailDestination(
-                          icon: Icon(Icons.work_outline),
-                          label: Text('Quản lý việc làm'),
-                        ),
-                        NavigationRailDestination(
-                          icon: Icon(Icons.lock_reset),
-                          label: Text('Cấp lại mật khẩu'),
-                        ),
-                        NavigationRailDestination(
-                          icon: Icon(Icons.notifications_active),
-                          label: Text('Tuyển dụng'),
-                        ),
-                      ],
+                      destinations: railDestinations,
                     ),
                     const VerticalDivider(thickness: 1, width: 1),
                     Expanded(child: content),
@@ -269,22 +307,18 @@ class _AdminHomeState extends State<AdminHome> {
                   children: [
                     Expanded(child: content),
                     BottomNavigationBar(
-                      currentIndex: _selectedIndex,
+                      currentIndex: selected,
                       onTap: (i) => setState(() => _selectedIndex = i),
-                      items: const [
-                        BottomNavigationBarItem(
-                          icon: Icon(Icons.work),
-                          label: 'Jobs',
-                        ),
-                        BottomNavigationBarItem(
-                          icon: Icon(Icons.lock),
-                          label: 'Reset',
-                        ),
-                        BottomNavigationBarItem(
-                          icon: Icon(Icons.notifications),
-                          label: 'Notifs',
-                        ),
-                      ],
+                      items: bottomItems,
+                      type: BottomNavigationBarType.fixed,
+                      backgroundColor: Theme.of(context).colorScheme.primary,
+                      selectedItemColor: Theme.of(
+                        context,
+                      ).colorScheme.onPrimary,
+                      unselectedItemColor: Theme.of(
+                        context,
+                      ).colorScheme.onPrimary.withOpacity(0.75),
+                      elevation: 8,
                     ),
                   ],
                 );

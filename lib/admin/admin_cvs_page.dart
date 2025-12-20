@@ -4,15 +4,60 @@ import 'package:flutter/foundation.dart' show kDebugMode;
 import 'package:flutter/material.dart';
 import '../screens/create_cv_screen.dart';
 
-class AdminCvsPage extends StatelessWidget {
+class AdminCvsPage extends StatefulWidget {
   const AdminCvsPage({Key? key}) : super(key: key);
 
   @override
+  State<AdminCvsPage> createState() => _AdminCvsPageState();
+}
+
+class _AdminCvsPageState extends State<AdminCvsPage> {
+  bool _checking = true;
+  bool _isAdmin = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _verifyAdmin();
+  }
+
+  Future<void> _verifyAdmin() async {
+    final user = FirebaseAuth.instance.currentUser;
+    if (user == null) {
+      setState(() {
+        _isAdmin = false;
+        _checking = false;
+      });
+      return;
+    }
+    try {
+      final doc = await FirebaseFirestore.instance
+          .collection('admin')
+          .doc(user.uid)
+          .get();
+      setState(() {
+        _isAdmin = doc.exists;
+        _checking = false;
+      });
+    } catch (e) {
+      setState(() {
+        _isAdmin = false;
+        _checking = false;
+      });
+    }
+  }
+
+  @override
   Widget build(BuildContext context) {
-    // only allow access if admin - AdminHome should only navigate here for admins
     final user = FirebaseAuth.instance.currentUser;
     if (user == null)
       return const Scaffold(body: Center(child: Text('Require login')));
+    if (_checking)
+      return const Scaffold(body: Center(child: CircularProgressIndicator()));
+    if (!_isAdmin)
+      return const Scaffold(
+        body: Center(child: Text('Bạn không có quyền quản trị')),
+      );
 
     final stream = FirebaseFirestore.instance
         .collection('cvs')
@@ -37,6 +82,11 @@ class AdminCvsPage extends StatelessWidget {
               final d = docs[index];
               final data = d.data();
               final owner = (data['ownerId'] ?? '').toString();
+              final created = data['createdAt'];
+              String createdAtText = '';
+              if (created is Timestamp)
+                createdAtText = created.toDate().toString();
+
               return Card(
                 child: Padding(
                   padding: const EdgeInsets.all(12),
@@ -46,19 +96,34 @@ class AdminCvsPage extends StatelessWidget {
                       Row(
                         mainAxisAlignment: MainAxisAlignment.spaceBetween,
                         children: [
-                          Text(
-                            data['name'] ?? '(No name)',
-                            style: const TextStyle(
-                              fontSize: 16,
-                              fontWeight: FontWeight.bold,
+                          Expanded(
+                            child: Text(
+                              data['name'] ?? '(No name)',
+                              style: const TextStyle(
+                                fontSize: 16,
+                                fontWeight: FontWeight.bold,
+                              ),
                             ),
                           ),
-                          Text(
-                            owner,
-                            style: const TextStyle(
-                              fontSize: 12,
-                              color: Colors.grey,
-                            ),
+                          const SizedBox(width: 8),
+                          Column(
+                            crossAxisAlignment: CrossAxisAlignment.end,
+                            children: [
+                              Text(
+                                owner,
+                                style: const TextStyle(
+                                  fontSize: 12,
+                                  color: Colors.grey,
+                                ),
+                              ),
+                              Text(
+                                createdAtText,
+                                style: const TextStyle(
+                                  fontSize: 10,
+                                  color: Colors.grey,
+                                ),
+                              ),
+                            ],
                           ),
                         ],
                       ),
@@ -72,6 +137,42 @@ class AdminCvsPage extends StatelessWidget {
                       Row(
                         mainAxisAlignment: MainAxisAlignment.end,
                         children: [
+                          TextButton(
+                            onPressed: () {
+                              // view full CV in dialog
+                              showDialog<void>(
+                                context: context,
+                                builder: (ctx) => AlertDialog(
+                                  title: Text(data['name'] ?? '(No name)'),
+                                  content: SingleChildScrollView(
+                                    child: Column(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.start,
+                                      children: [
+                                        if (data['summary'] != null)
+                                          Text(data['summary']),
+                                        const SizedBox(height: 8),
+                                        Text('Owner: $owner'),
+                                        if (createdAtText.isNotEmpty)
+                                          Text('Created: $createdAtText'),
+                                        const SizedBox(height: 12),
+                                        Text('Full data:'),
+                                        const SizedBox(height: 8),
+                                        Text(data.toString()),
+                                      ],
+                                    ),
+                                  ),
+                                  actions: [
+                                    TextButton(
+                                      onPressed: () => Navigator.pop(ctx),
+                                      child: const Text('Đóng'),
+                                    ),
+                                  ],
+                                ),
+                              );
+                            },
+                            child: const Text('Xem'),
+                          ),
                           TextButton(
                             onPressed: () {
                               Navigator.push(
