@@ -1,12 +1,12 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:pdfx/pdfx.dart';
 import 'package:syncfusion_flutter_pdf/pdf.dart' as sfpdf;
-import 'package:http/http.dart' as http;
 import 'package:http/http.dart' as http;
 import 'package:http_parser/http_parser.dart';
 
@@ -27,6 +27,8 @@ class _CvAnalysisScreenState extends State<CvAnalysisScreen> {
   // 👇 Thêm để preview PDF
   String? _pdfPath;
   PdfControllerPinch? _pdfCtrl;
+  Uint8List? _pdfBytes;
+  String? _pdfName;
 
   @override
   void dispose() {
@@ -62,16 +64,71 @@ class _CvAnalysisScreenState extends State<CvAnalysisScreen> {
       final result = await FilePicker.platform.pickFiles(
         type: FileType.custom,
         allowedExtensions: ['pdf'],
+        withData: true, // try to obtain bytes when possible
       );
       if (result == null) return;
+      final picked = result.files.single;
+      _pdfName = picked.name;
+      _pdfBytes = picked.bytes == null
+          ? null
+          : Uint8List.fromList(picked.bytes!);
 
-      final path = result.files.single.path!;
-      _pdfCtrl?.dispose();
-      _pdfCtrl = PdfControllerPinch(document: PdfDocument.openFile(path));
-      setState(() => _pdfPath = path);
+      // Prefer opening from bytes (works across platforms). If bytes
+      // are not provided, fall back to the file path. If path exists but
+      // file is missing, try to materialize from readStream.
+      String? path = picked.path;
+
+      if (_pdfBytes != null) {
+        _pdfCtrl?.dispose();
+        _pdfCtrl = PdfControllerPinch(
+          document: PdfDocument.openData(_pdfBytes!),
+        );
+        setState(() {
+          _pdfPath = null;
+        });
+      } else if (path != null) {
+        // ensure file exists; if not, try to reconstruct from readStream
+        try {
+          final f = File(path);
+          if (!await f.exists()) {
+            if (picked.readStream != null) {
+              final tempDir = await Directory.systemTemp.createTemp(
+                'appmobie_pdf_',
+              );
+              final tempFile = File('${tempDir.path}/${picked.name}');
+              final sink = tempFile.openWrite();
+              await for (final chunk in picked.readStream!) {
+                sink.add(chunk);
+              }
+              await sink.close();
+              path = tempFile.path;
+            } else {
+              throw Exception(
+                'Picked file path does not exist and no readStream available',
+              );
+            }
+          }
+        } catch (e) {
+          if (!mounted) return;
+          ScaffoldMessenger.of(
+            context,
+          ).showSnackBar(SnackBar(content: Text('Không thể đọc file PDF: $e')));
+          return;
+        }
+
+        _pdfCtrl?.dispose();
+        _pdfCtrl = PdfControllerPinch(document: PdfDocument.openFile(path));
+        setState(() => _pdfPath = path);
+      } else {
+        if (!mounted) return;
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Không thể lấy file PDF đã chọn.')),
+        );
+        return;
+      }
 
       // Đọc text bằng Syncfusion
-      final bytes = await File(path).readAsBytes();
+      final bytes = _pdfBytes ?? await File(_pdfPath!).readAsBytes();
       final document = sfpdf.PdfDocument(inputBytes: bytes);
       final text = sfpdf.PdfTextExtractor(document).extractText();
       document.dispose();
@@ -108,8 +165,19 @@ class _CvAnalysisScreenState extends State<CvAnalysisScreen> {
       final request = http.MultipartRequest('POST', url)
         ..fields['question_users'] = text;
 
-      // Nếu có file PDF đã chọn, gửi kèm
-      if (_pdfPath != null) {
+      // Nếu có file PDF đã chọn, gửi kèm.
+      // Prefer sending bytes (safer across Android scoped storage),
+      // otherwise fall back to path.
+      if (_pdfBytes != null) {
+        request.files.add(
+          http.MultipartFile.fromBytes(
+            'files',
+            _pdfBytes!,
+            filename: _pdfName ?? 'cv.pdf',
+            contentType: MediaType('application', 'pdf'),
+          ),
+        );
+      } else if (_pdfPath != null) {
         request.files.add(
           await http.MultipartFile.fromPath(
             'files', // đúng tên trường backend yêu cầu
@@ -179,8 +247,8 @@ class _CvAnalysisScreenState extends State<CvAnalysisScreen> {
         ),
         const Divider(height: 1),
 
-        // 👇 Hiển thị PDF nếu có
-        if (_pdfPath != null && _pdfCtrl != null)
+        // 👇 Hiển thị PDF nếu có (hỗ trợ preview từ bytes hoặc path)
+        if (_pdfCtrl != null)
           SizedBox(
             height: 220,
             child: PdfViewPinch(

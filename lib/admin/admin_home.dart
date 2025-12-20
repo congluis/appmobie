@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:firebase_auth/firebase_auth.dart';
-import 'package:flutter/foundation.dart' show kDebugMode;
+import 'package:flutter/foundation.dart' show kDebugMode, kIsWeb;
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:url_launcher/url_launcher.dart';
 import '../admin/JobSeeder.dart';
@@ -52,6 +52,27 @@ class _AdminHomeState extends State<AdminHome> {
 
   @override
   Widget build(BuildContext context) {
+    // Prevent admin UI usage on web
+    if (kIsWeb) {
+      return Scaffold(
+        appBar: AppBar(title: const Text('AppMobie Admin')),
+        body: Center(
+          child: Padding(
+            padding: const EdgeInsets.all(16.0),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: const [
+                Text(
+                  'Admin UI chỉ được hỗ trợ trên ứng dụng (Android/iOS).',
+                  textAlign: TextAlign.center,
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+    }
+
     final user = FirebaseAuth.instance.currentUser;
 
     return Scaffold(
@@ -132,6 +153,12 @@ class _AdminHomeState extends State<AdminHome> {
                     );
                   }
                 },
+              ),
+            if (_isAdmin)
+              IconButton(
+                icon: const Icon(Icons.folder_open),
+                tooltip: 'Admin CVs',
+                onPressed: () => Navigator.pushNamed(context, '/admin-cvs'),
               ),
             IconButton(
               icon: const Icon(Icons.logout),

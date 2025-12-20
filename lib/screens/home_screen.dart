@@ -724,16 +724,64 @@ class _HomeScreenState extends State<HomeScreen> {
                               if (result == null || result.files.isEmpty)
                                 return;
                               final file = result.files.first;
-                              final bytes = file.bytes;
-                              final path = file.path;
-                              if (bytes == null && path == null) return;
+                              final rawBytes = file.bytes;
+                              Uint8List? bytes = rawBytes == null
+                                  ? null
+                                  : Uint8List.fromList(rawBytes);
+                              String? path = file.path;
+
+                              // If the platform-provided path exists but the file was
+                              // removed (some Android devices return a cache path),
+                              // try to reconstruct the file from the provided
+                              // readStream. This avoids PathNotFoundException when
+                              // calling File(path).
+                              if (path != null) {
+                                try {
+                                  final f = File(path);
+                                  if (!await f.exists()) {
+                                    if (file.readStream != null) {
+                                      final tempDir = await Directory.systemTemp
+                                          .createTemp('appmobie_cv_');
+                                      final tempFile = File(
+                                        '${tempDir.path}/${file.name}',
+                                      );
+                                      final sink = tempFile.openWrite();
+                                      await for (final chunk
+                                          in file.readStream!) {
+                                        sink.add(chunk);
+                                      }
+                                      await sink.close();
+                                      path = tempFile.path;
+                                    } else {
+                                      // cannot read file from path or stream
+                                      path = null;
+                                    }
+                                  }
+                                } catch (e, st) {
+                                  debugPrint(
+                                    'Error ensuring picked file exists: $e\n$st',
+                                  );
+                                  path = null;
+                                }
+                              }
+
+                              if (bytes == null && path == null) {
+                                if (mounted)
+                                  ScaffoldMessenger.of(context).showSnackBar(
+                                    const SnackBar(
+                                      content: Text(
+                                        'Không thể đọc file đã chọn',
+                                      ),
+                                    ),
+                                  );
+                                return;
+                              }
+
                               if (!mounted) return;
                               setState(() => uploadingCv = true);
                               try {
                                 final url = await _uploadCvBytesOrFile(
-                                  bytes: bytes == null
-                                      ? null
-                                      : Uint8List.fromList(bytes),
+                                  bytes: bytes,
                                   path: path,
                                   jobId: job.id,
                                   filename: file.name,
@@ -1141,11 +1189,25 @@ class _HomeScreenState extends State<HomeScreen> {
         Wrap(
           spacing: 12,
           runSpacing: 12,
-          children: const [
-            QuickAction(icon: Icons.note_alt_outlined, label: 'Ghi chú'),
-            QuickAction(icon: Icons.photo_library_outlined, label: 'Thư viện'),
-            QuickAction(icon: Icons.notifications_none, label: 'Thông báo'),
-            QuickAction(icon: Icons.analytics_outlined, label: 'Thống kê'),
+          children: [
+            const QuickAction(icon: Icons.note_alt_outlined, label: 'Ghi chú'),
+            const QuickAction(
+              icon: Icons.photo_library_outlined,
+              label: 'Thư viện',
+            ),
+            const QuickAction(
+              icon: Icons.notifications_none,
+              label: 'Thông báo',
+            ),
+            const QuickAction(
+              icon: Icons.analytics_outlined,
+              label: 'Thống kê',
+            ),
+            QuickAction(
+              icon: Icons.description_outlined,
+              label: 'Tạo CV',
+              onTap: () => Navigator.pushNamed(context, '/create-cv'),
+            ),
           ],
         ),
       ],

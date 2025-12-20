@@ -1,5 +1,6 @@
 import 'package:appmobie/routes.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:firebase_auth/firebase_auth.dart';
 import '../services/auth_service.dart';
 import '../app.dart'; // để dùng themeModeNotifier
@@ -263,6 +264,17 @@ class SettingsScreen extends StatelessWidget {
           title: const Text('Thông tin ứng dụng'),
           onTap: () => _showAppInfo(context),
         ),
+        ListTile(
+          leading: const Icon(Icons.description_outlined),
+          title: const Text('My CVs'),
+          onTap: () => Navigator.pushNamed(context, Routes.myCvs),
+        ),
+        if (!kIsWeb)
+          ListTile(
+            leading: const Icon(Icons.admin_panel_settings_outlined),
+            title: const Text('Admin (quản trị)'),
+            onTap: () => Navigator.pushNamed(context, Routes.admin),
+          ),
         const SizedBox(height: 8),
         ListTile(
           leading: const Icon(Icons.logout, color: Colors.redAccent),

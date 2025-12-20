@@ -62,5 +62,30 @@ service cloud.firestore {
       allow read: if true;
       allow write: if false;
     }
+
+      // ========= 5. Collection cvs =========
+      // Lưu CV của user. Mỗi document có ownerId = uid của người tạo.
+      match /cvs/{cvId} {
+        // Người sở hữu CV hoặc admin có thể đọc
+        allow read: if isSignedIn() && (
+          resource.data.ownerId == request.auth.uid
+          || isAdmin()
+        );
+
+        // Tạo CV: phải đăng nhập và ownerId trong payload phải bằng uid hiện tại.
+        // Yêu cầu một số field cơ bản và kiểu dữ liệu.
+        allow create: if isSignedIn()
+          && request.resource.data.ownerId == request.auth.uid
+          && request.resource.data.keys().hasAll(['name','email','summary','ownerId','createdAt'])
+          && request.resource.data.name is string
+          && request.resource.data.email is string
+          && request.resource.data.summary is string;
+
+        // Cập nhật / xóa: chỉ chủ sở hữu hoặc admin
+        allow update, delete: if isSignedIn() && (
+          resource.data.ownerId == request.auth.uid
+          || isAdmin()
+        );
+      }
   }
 }
