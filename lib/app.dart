@@ -1,10 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
-import 'package:firebase_auth/firebase_auth.dart';
-
 import 'theme.dart';
 import 'routes.dart';
-import 'screens/main_screen.dart';
 import 'screens/login_screen.dart';
 
 // 👉 đặt global ở đây để nơi khác có thể đổi theme

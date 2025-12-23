@@ -1,6 +1,6 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
-import 'package:flutter/foundation.dart' show kDebugMode;
+// kDebugMode not used in this file
 import 'package:flutter/material.dart';
 import '../screens/create_cv_screen.dart';
 

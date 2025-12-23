@@ -12,6 +12,7 @@ import 'package:firebase_storage/firebase_storage.dart' as fb_storage;
 
 import '../models/job.dart';
 import '../widgets/quickaction.dart';
+import '../services/notification_service.dart';
 
 class HomeScreen extends StatefulWidget {
   const HomeScreen({super.key});
@@ -98,11 +99,33 @@ class _HomeScreenState extends State<HomeScreen> {
         await user?.updateDisplayName(res);
         await user?.reload();
         setState(() => user = FirebaseAuth.instance.currentUser);
+        // create a notification for the user about name change
+        try {
+          final uid = FirebaseAuth.instance.currentUser?.uid;
+          if (uid != null) {
+            await notificationService.sendNotificationToUser(
+              toUid: uid,
+              title: 'Đổi tên thành công',
+              body: 'Tên hiển thị đã được đổi thành $res',
+            );
+          }
+        } catch (_) {}
       } catch (e) {
         if (mounted)
           ScaffoldMessenger.of(
             context,
           ).showSnackBar(SnackBar(content: Text('Lỗi cập nhật tên: $e')));
+        // also create a failure notification for the user (optional)
+        try {
+          final uid = FirebaseAuth.instance.currentUser?.uid;
+          if (uid != null) {
+            await notificationService.sendNotificationToUser(
+              toUid: uid,
+              title: 'Đổi tên thất bại',
+              body: 'Không thể cập nhật tên: $e',
+            );
+          }
+        } catch (_) {}
       }
     }
   }
@@ -885,18 +908,41 @@ class _HomeScreenState extends State<HomeScreen> {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(content: Text('Đã gửi hồ sơ (id: ${docRef.id})')),
         );
+      // notify applicant about successful application
+      try {
+        await notificationService.sendNotificationToUser(
+          toUid: currentUser.uid,
+          title: 'Ứng tuyển thành công',
+          body: 'Bạn đã ứng tuyển ${job.title} — ${job.company}',
+        );
+      } catch (_) {}
     } on FirebaseException catch (e, st) {
       debugPrint('Apply FirebaseException: ${e.code} ${e.message}\n$st');
       if (mounted)
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(content: Text('Lỗi gửi hồ sơ: ${e.message ?? e.code}')),
         );
+      // notify applicant about failure
+      try {
+        await notificationService.sendNotificationToUser(
+          toUid: currentUser.uid,
+          title: 'Ứng tuyển thất bại',
+          body: 'Không thể gửi hồ sơ: ${e.message ?? e.code}',
+        );
+      } catch (_) {}
     } catch (e, st) {
       debugPrint('Apply unexpected: $e\n$st');
       if (mounted)
         ScaffoldMessenger.of(
           context,
         ).showSnackBar(const SnackBar(content: Text('Không thể gửi hồ sơ')));
+      try {
+        await notificationService.sendNotificationToUser(
+          toUid: currentUser.uid,
+          title: 'Ứng tuyển thất bại',
+          body: 'Không thể gửi hồ sơ',
+        );
+      } catch (_) {}
     }
   }
 

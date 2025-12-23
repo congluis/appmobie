@@ -133,7 +133,7 @@ class _CvAnalysisScreenState extends State<CvAnalysisScreen> {
       final text = sfpdf.PdfTextExtractor(document).extractText();
       document.dispose();
 
-      if (text == null || text.trim().isEmpty) {
+      if (text.trim().isEmpty) {
         if (!mounted) return;
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(content: Text('Không thể đọc nội dung PDF.')),
