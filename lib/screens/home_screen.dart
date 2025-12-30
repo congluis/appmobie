@@ -1,14 +1,15 @@
 import 'dart:async';
 import 'dart:io';
 import 'dart:typed_data';
+import 'dart:convert';
 import 'package:firebase_core/firebase_core.dart';
-import 'package:firebase_storage/firebase_storage.dart';
+import 'package:flutter_dotenv/flutter_dotenv.dart';
+import 'package:http/http.dart' as http;
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:file_picker/file_picker.dart';
-import 'package:firebase_storage/firebase_storage.dart' as fb_storage;
 
 import '../models/job.dart';
 import '../widgets/quickaction.dart';
@@ -24,6 +25,7 @@ class HomeScreen extends StatefulWidget {
 class _HomeScreenState extends State<HomeScreen> {
   User? user;
   bool _uploading = false;
+  int? _avatarCacheBuster;
   bool _isAdmin = false;
   bool _checkingAdmin = false;
   late final StreamSubscription<User?> _userSub;
@@ -166,39 +168,47 @@ class _HomeScreenState extends State<HomeScreen> {
     }
 
     try {
-      final app = Firebase.app();
-      debugPrint(
-        'DEBUG UPLOAD: projectId=${app.options.projectId} storageBucket=${app.options.storageBucket}',
+      // upload to Cloudinary
+      final cloudUrl = await _uploadToCloudinary(
+        path: pickedFile.path,
+        folder: 'avatars',
+        publicId: user.uid,
+        filename: 'avatar_${user.uid}.jpg',
       );
 
-      // dùng default instance (tránh dùng instanceFor nếu storageBucket sai)
-      final storage = FirebaseStorage.instance;
-      final path = 'avatars/${user.uid}.jpg';
-      final ref = storage.ref().child(path);
-      debugPrint(
-        'DEBUG UPLOAD: uploadPath=${ref.fullPath} fileExists=${await pickedFile.exists()} size=${await pickedFile.length()}',
-      );
+      if (cloudUrl == null) {
+        if (mounted)
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(content: Text('Không thể tải ảnh lên Cloudinary')),
+          );
+        return;
+      }
 
-      final task = ref.putFile(pickedFile);
-      task.snapshotEvents.listen((s) {
-        debugPrint(
-          'DEBUG UPLOAD: state=${s.state} ${s.bytesTransferred}/${s.totalBytes}',
-        );
-      });
-
-      final snap = await task.whenComplete(() {});
-      debugPrint('DEBUG UPLOAD: completed state=${snap.state}');
-
-      final url = await ref.getDownloadURL();
-      debugPrint('DEBUG UPLOAD: url=$url');
-
-      await user.updatePhotoURL(url);
+      await user.updatePhotoURL(cloudUrl);
       await user.reload();
-      if (mounted) setState(() {});
+      // evict cached image and bump cache buster so UI shows updated avatar
+      try {
+        await NetworkImage(cloudUrl).evict();
+      } catch (_) {}
+      if (mounted)
+        setState(() {
+          _avatarCacheBuster = DateTime.now().millisecondsSinceEpoch;
+        });
       if (mounted)
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(content: Text('Đã cập nhật ảnh đại diện')),
         );
+      // send a notification to the user about avatar update (optional)
+      try {
+        final uid = FirebaseAuth.instance.currentUser?.uid;
+        if (uid != null) {
+          await notificationService.sendNotificationToUser(
+            toUid: uid,
+            title: 'Đã cập nhật ảnh đại diện',
+            body: 'Ảnh đại diện của bạn đã được cập nhật.',
+          );
+        }
+      } catch (_) {}
     } on FirebaseException catch (e, st) {
       debugPrint('DEBUG UPLOAD FirebaseException: ${e.code} ${e.message}\n$st');
       if (mounted)
@@ -214,62 +224,56 @@ class _HomeScreenState extends State<HomeScreen> {
     }
   }
 
-  // Upload CV helper: tries configured storage bucket first, then falls back
-  // to the default instance. Returns download URL on success, otherwise null.
-  Future<String?> _uploadCvBytesOrFile({
+  // Upload helper for Cloudinary (unsigned preset)
+  Future<String?> _uploadToCloudinary({
     Uint8List? bytes,
     String? path,
-    required String jobId,
+    required String folder,
+    String? publicId,
     required String filename,
   }) async {
     try {
-      final storage = fb_storage.FirebaseStorage.instance;
+      final cloudName = dotenv.env['CLOUDINARY_CLOUD_NAME'];
+      final preset = dotenv.env['CLOUDINARY_UPLOAD_PRESET'];
+      if (cloudName == null || preset == null) {
+        debugPrint('Cloudinary config missing in .env');
+        return null;
+      }
 
-      // Làm sạch tên file
-      final safeName = filename.replaceAll(RegExp(r'[^0-9A-Za-z._-]'), '_');
-      final now = DateTime.now().millisecondsSinceEpoch;
-      final fname = '${now}_$safeName';
+      final uri = Uri.parse(
+        'https://api.cloudinary.com/v1_1/$cloudName/auto/upload',
+      );
+      final req = http.MultipartRequest('POST', uri);
+      req.fields['upload_preset'] = preset;
+      req.fields['folder'] = folder;
+      if (publicId != null) req.fields['public_id'] = publicId;
 
-      // applications/{jobId}/{fname}
-      final ref = storage.ref().child('applications/$jobId/$fname');
-
-      fb_storage.UploadTask uploadTask;
       if (bytes != null) {
-        // WEB / có bytes
-        uploadTask = ref.putData(bytes);
+        req.files.add(
+          http.MultipartFile.fromBytes('file', bytes, filename: filename),
+        );
       } else if (path != null) {
-        // mobile/desktop
-        uploadTask = ref.putFile(File(path));
+        req.files.add(
+          await http.MultipartFile.fromPath('file', path, filename: filename),
+        );
       } else {
-        debugPrint('Upload CV: bytes và path đều null');
+        debugPrint('Cloudinary upload: neither bytes nor path provided');
         return null;
       }
 
-      // log quá trình upload
-      uploadTask.snapshotEvents.listen((s) {
-        debugPrint(
-          'CV upload(${ref.fullPath}) state=${s.state} '
-          '${s.bytesTransferred}/${s.totalBytes}',
-        );
-      });
-
-      final snap = await uploadTask;
-
-      if (snap.state == fb_storage.TaskState.success) {
-        final url = await ref.getDownloadURL();
-        debugPrint('Uploaded CV to ${ref.fullPath}, url=$url');
-        return url;
+      final streamed = await req.send();
+      final resp = await http.Response.fromStream(streamed);
+      if (resp.statusCode >= 200 && resp.statusCode < 300) {
+        final data = jsonDecode(resp.body) as Map<String, dynamic>;
+        final secureUrl = data['secure_url'] as String?;
+        debugPrint('Cloudinary upload success: $secureUrl');
+        return secureUrl;
       } else {
-        debugPrint(
-          'CV upload finished with state ${snap.state} for ${ref.fullPath}',
-        );
+        debugPrint('Cloudinary upload failed ${resp.statusCode}: ${resp.body}');
         return null;
       }
-    } on fb_storage.FirebaseException catch (e, st) {
-      debugPrint('CV upload FirebaseException: ${e.code} ${e.message}\n$st');
-      return null;
     } catch (e, st) {
-      debugPrint('CV upload unexpected error: $e\n$st');
+      debugPrint('Cloudinary upload unexpected: $e\n$st');
       return null;
     }
   }
@@ -803,10 +807,10 @@ class _HomeScreenState extends State<HomeScreen> {
                               if (!mounted) return;
                               setState(() => uploadingCv = true);
                               try {
-                                final url = await _uploadCvBytesOrFile(
+                                final url = await _uploadToCloudinary(
                                   bytes: bytes,
                                   path: path,
-                                  jobId: job.id,
+                                  folder: 'applications/${job.id}',
                                   filename: file.name,
                                 );
                                 if (url != null) {
@@ -823,7 +827,7 @@ class _HomeScreenState extends State<HomeScreen> {
                                     ScaffoldMessenger.of(context).showSnackBar(
                                       const SnackBar(
                                         content: Text(
-                                          'Không thể tải CV. Kiểm tra storageBucket và Storage rules.',
+                                          'Không thể tải CV. Kiểm tra cấu hình Cloudinary và upload preset.',
                                         ),
                                       ),
                                     );
@@ -1148,7 +1152,12 @@ class _HomeScreenState extends State<HomeScreen> {
                   child: CircleAvatar(
                     radius: 36,
                     backgroundImage: avatarUrl != null
-                        ? NetworkImage(avatarUrl)
+                        ? NetworkImage(
+                            avatarUrl +
+                                (_avatarCacheBuster != null
+                                    ? '?cb=${_avatarCacheBuster}'
+                                    : ''),
+                          )
                         : null,
                   ),
                 ),

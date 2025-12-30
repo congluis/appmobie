@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:url_launcher/url_launcher_string.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 class ApplicationsScreen extends StatefulWidget {
   const ApplicationsScreen({super.key});
@@ -79,11 +80,104 @@ class _ApplicationsScreenState extends State<ApplicationsScreen> {
                                 label: const Text('Tải CV'),
                                 onPressed: () async {
                                   final url = data['cvUrl'] as String;
+                                  // if image, show preview inline; otherwise offer in-app or external open
+                                  final low = url.toLowerCase();
                                   try {
-                                    await launchUrlString(
-                                      url,
-                                      webOnlyWindowName: '_blank',
-                                    );
+                                    if (low.endsWith('.png') ||
+                                        low.endsWith('.jpg') ||
+                                        low.endsWith('.jpeg') ||
+                                        low.endsWith('.gif')) {
+                                      showDialog(
+                                        context: context,
+                                        builder: (ctx) => AlertDialog(
+                                          content: InteractiveViewer(
+                                            child: Image.network(url),
+                                          ),
+                                          actions: [
+                                            TextButton(
+                                              onPressed: () =>
+                                                  Navigator.pop(ctx),
+                                              child: const Text('Đóng'),
+                                            ),
+                                            TextButton(
+                                              onPressed: () async {
+                                                Navigator.pop(ctx);
+                                                await launchUrlString(
+                                                  url,
+                                                  mode: LaunchMode
+                                                      .externalApplication,
+                                                );
+                                              },
+                                              child: const Text('Mở ngoài'),
+                                            ),
+                                          ],
+                                        ),
+                                      );
+                                    } else {
+                                      // likely PDF or other document: open in-app webview or external
+                                      showDialog(
+                                        context: context,
+                                        builder: (ctx) => AlertDialog(
+                                          title: const Text('Xem CV'),
+                                          content: const Text(
+                                            'Mở CV trong app hoặc mở ngoài (trình duyệt).',
+                                          ),
+                                          actions: [
+                                            TextButton(
+                                              onPressed: () async {
+                                                Navigator.pop(ctx);
+                                                try {
+                                                  await launchUrlString(
+                                                    url,
+                                                    mode:
+                                                        LaunchMode.inAppWebView,
+                                                  );
+                                                } catch (e) {
+                                                  ScaffoldMessenger.of(
+                                                    context,
+                                                  ).showSnackBar(
+                                                    SnackBar(
+                                                      content: Text(
+                                                        'Không thể mở CV trong app: $e',
+                                                      ),
+                                                    ),
+                                                  );
+                                                }
+                                              },
+                                              child: const Text('Mở trong app'),
+                                            ),
+                                            TextButton(
+                                              onPressed: () async {
+                                                Navigator.pop(ctx);
+                                                try {
+                                                  await launchUrlString(
+                                                    url,
+                                                    mode: LaunchMode
+                                                        .externalApplication,
+                                                  );
+                                                } catch (e) {
+                                                  ScaffoldMessenger.of(
+                                                    context,
+                                                  ).showSnackBar(
+                                                    SnackBar(
+                                                      content: Text(
+                                                        'Không thể mở CV: $e',
+                                                      ),
+                                                    ),
+                                                  );
+                                                }
+                                              },
+                                              child: const Text('Mở ngoài'),
+                                            ),
+                                            TextButton(
+                                              onPressed: () =>
+                                                  Navigator.pop(ctx),
+                                              child: const Text('Đóng'),
+                                            ),
+                                          ],
+                                        ),
+                                      );
+                                    }
                                   } catch (e) {
                                     ScaffoldMessenger.of(context).showSnackBar(
                                       SnackBar(
