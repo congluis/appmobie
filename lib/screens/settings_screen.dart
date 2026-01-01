@@ -2,6 +2,7 @@ import 'package:appmobie/routes.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:firebase_auth/firebase_auth.dart';
+import 'package:cloud_firestore/cloud_firestore.dart';
 import '../services/auth_service.dart';
 import '../app.dart'; // để dùng themeModeNotifier
 
@@ -229,6 +230,20 @@ class SettingsScreen extends StatelessWidget {
     );
   }
 
+  Future<bool> _isAdmin() async {
+    final user = FirebaseAuth.instance.currentUser;
+    if (user == null) return false;
+    try {
+      final doc = await FirebaseFirestore.instance
+          .collection('admin')
+          .doc(user.uid)
+          .get();
+      return doc.exists;
+    } catch (_) {
+      return false;
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     return ListView(
@@ -270,10 +285,17 @@ class SettingsScreen extends StatelessWidget {
           onTap: () => Navigator.pushNamed(context, Routes.myCvs),
         ),
         if (!kIsWeb)
-          ListTile(
-            leading: const Icon(Icons.admin_panel_settings_outlined),
-            title: const Text('Admin (quản trị)'),
-            onTap: () => Navigator.pushNamed(context, Routes.admin),
+          FutureBuilder<bool>(
+            future: _isAdmin(),
+            builder: (context, snap) {
+              if (!snap.hasData) return const SizedBox();
+              if (!snap.data!) return const SizedBox();
+              return ListTile(
+                leading: const Icon(Icons.admin_panel_settings_outlined),
+                title: const Text('Admin (quản trị)'),
+                onTap: () => Navigator.pushNamed(context, Routes.admin),
+              );
+            },
           ),
         const SizedBox(height: 8),
         ListTile(
