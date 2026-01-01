@@ -1248,13 +1248,29 @@ class _NotificationsPageState extends State<NotificationsPage> {
                     if (cvUrl != null)
                       TextButton(
                         onPressed: () async {
-                          final uri = Uri.parse(cvUrl.toString());
-                          if (await canLaunchUrl(uri)) {
-                            await launchUrl(uri);
-                          } else {
+                          try {
+                            final urlStr = cvUrl.toString();
+                            debugPrint('Admin: opening CV url => $urlStr');
+                            final uri = Uri.parse(urlStr);
+
+                            // Prefer launching externally (browser) to ensure supported on emulator/device
+                            final launched = await launchUrl(
+                              uri,
+                              mode: LaunchMode.externalApplication,
+                            );
+                            if (!launched) {
+                              if (!mounted) return;
+                              ScaffoldMessenger.of(context).showSnackBar(
+                                SnackBar(
+                                  content: Text('Không thể mở CV: $urlStr'),
+                                ),
+                              );
+                            }
+                          } catch (e) {
                             if (!mounted) return;
+                            debugPrint('Error launching CV url: $e');
                             ScaffoldMessenger.of(context).showSnackBar(
-                              const SnackBar(content: Text('Không thể mở CV')),
+                              SnackBar(content: Text('Không thể mở CV: $e')),
                             );
                           }
                         },
