@@ -113,10 +113,11 @@ class _HomeScreenState extends State<HomeScreen> {
           }
         } catch (_) {}
       } catch (e) {
-        if (mounted)
+        if (mounted) {
           ScaffoldMessenger.of(
             context,
           ).showSnackBar(SnackBar(content: Text('Lỗi cập nhật tên: $e')));
+        }
         // also create a failure notification for the user (optional)
         try {
           final uid = FirebaseAuth.instance.currentUser?.uid;
@@ -160,10 +161,11 @@ class _HomeScreenState extends State<HomeScreen> {
   Future<void> _pickAndUploadAvatar(File pickedFile) async {
     final currentUser = FirebaseAuth.instance.currentUser;
     if (currentUser == null) {
-      if (mounted)
+      if (mounted) {
         ScaffoldMessenger.of(
           context,
         ).showSnackBar(const SnackBar(content: Text('Vui lòng đăng nhập')));
+      }
       return;
     }
 
@@ -179,10 +181,11 @@ class _HomeScreenState extends State<HomeScreen> {
       );
 
       if (cloudUrl == null) {
-        if (mounted)
+        if (mounted) {
           ScaffoldMessenger.of(context).showSnackBar(
             const SnackBar(content: Text('Không thể tải ảnh lên Cloudinary')),
           );
+        }
         return;
       }
 
@@ -202,19 +205,21 @@ class _HomeScreenState extends State<HomeScreen> {
         PaintingBinding.instance.imageCache.clear();
       } catch (_) {}
 
-      if (mounted)
+      if (mounted) {
         setState(() {
           user = FirebaseAuth.instance.currentUser;
           _avatarCacheBuster = DateTime.now().millisecondsSinceEpoch;
         });
+      }
 
       // debug: print and show the updated photoURL so we can verify it's changed
       final newUrl = FirebaseAuth.instance.currentUser?.photoURL ?? cloudUrl;
       debugPrint('Avatar updated - new photoURL: $newUrl');
-      if (mounted)
+      if (mounted) {
         ScaffoldMessenger.of(
           context,
         ).showSnackBar(SnackBar(content: Text('Đã cập nhật ảnh đại diện')));
+      }
       // send a notification to the user about avatar update (optional)
       try {
         final uid = FirebaseAuth.instance.currentUser?.uid;
@@ -228,16 +233,18 @@ class _HomeScreenState extends State<HomeScreen> {
       } catch (_) {}
     } on FirebaseException catch (e, st) {
       debugPrint('DEBUG UPLOAD FirebaseException: ${e.code} ${e.message}\n$st');
-      if (mounted)
+      if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(content: Text('Lỗi tải ảnh: ${e.message ?? e.code}')),
         );
+      }
     } catch (e, st) {
       debugPrint('DEBUG UPLOAD unexpected: $e\n$st');
-      if (mounted)
+      if (mounted) {
         ScaffoldMessenger.of(
           context,
         ).showSnackBar(SnackBar(content: Text('Không thể tải lên ảnh')));
+      }
     }
   }
 
@@ -355,27 +362,30 @@ class _HomeScreenState extends State<HomeScreen> {
         'createdAt': FieldValue.serverTimestamp(),
         'ownerId': FirebaseAuth.instance.currentUser?.uid,
       });
-      if (mounted)
+      if (mounted) {
         ScaffoldMessenger.of(
           context,
         ).showSnackBar(const SnackBar(content: Text('Đã thêm việc làm')));
+      }
 
       // clear cache and reload first page to show new item
       _clearCacheAndReload();
     } on FirebaseException catch (e, st) {
       debugPrint('AddJob FirebaseException: ${e.code} ${e.message}\n$st');
-      if (mounted)
+      if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             content: Text('Lỗi lưu việc làm: ${e.code} ${e.message ?? ''}'),
           ),
         );
+      }
     } catch (e, st) {
       debugPrint('AddJob unexpected error: $e\n$st');
-      if (mounted)
+      if (mounted) {
         ScaffoldMessenger.of(
           context,
         ).showSnackBar(SnackBar(content: Text('Lỗi lưu việc làm: $e')));
+      }
     }
   }
 
@@ -691,10 +701,11 @@ class _HomeScreenState extends State<HomeScreen> {
   Future<void> _applyToJob(Job job) async {
     final currentUser = FirebaseAuth.instance.currentUser;
     if (currentUser == null) {
-      if (mounted)
+      if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(content: Text('Vui lòng đăng nhập để ứng tuyển')),
         );
+      }
       return;
     }
 
@@ -708,10 +719,11 @@ class _HomeScreenState extends State<HomeScreen> {
           .get();
 
       if (existing.docs.isNotEmpty) {
-        if (mounted)
+        if (mounted) {
           ScaffoldMessenger.of(context).showSnackBar(
             const SnackBar(content: Text('Bạn đã ứng tuyển công việc này rồi')),
           );
+        }
         return;
       }
     } catch (e, st) {
@@ -765,8 +777,9 @@ class _HomeScreenState extends State<HomeScreen> {
                                 withData:
                                     true, // try to ensure bytes are available on web
                               );
-                              if (result == null || result.files.isEmpty)
+                              if (result == null || result.files.isEmpty) {
                                 return;
+                              }
                               final file = result.files.first;
                               final rawBytes = file.bytes;
                               Uint8List? bytes = rawBytes == null
@@ -810,7 +823,7 @@ class _HomeScreenState extends State<HomeScreen> {
                               }
 
                               if (bytes == null && path == null) {
-                                if (mounted)
+                                if (mounted) {
                                   ScaffoldMessenger.of(context).showSnackBar(
                                     const SnackBar(
                                       content: Text(
@@ -818,6 +831,7 @@ class _HomeScreenState extends State<HomeScreen> {
                                       ),
                                     ),
                                   );
+                                }
                                 return;
                               }
 
@@ -833,14 +847,15 @@ class _HomeScreenState extends State<HomeScreen> {
                                 if (url != null) {
                                   cvUrl = url;
                                   cvName = file.name;
-                                  if (mounted)
+                                  if (mounted) {
                                     ScaffoldMessenger.of(context).showSnackBar(
                                       const SnackBar(
                                         content: Text('Đã tải CV lên'),
                                       ),
                                     );
+                                  }
                                 } else {
-                                  if (mounted)
+                                  if (mounted) {
                                     ScaffoldMessenger.of(context).showSnackBar(
                                       const SnackBar(
                                         content: Text(
@@ -848,18 +863,21 @@ class _HomeScreenState extends State<HomeScreen> {
                                         ),
                                       ),
                                     );
+                                  }
                                 }
                               } catch (e, st) {
                                 debugPrint(
                                   'CV upload unexpected error: $e\n$st',
                                 );
-                                if (mounted)
+                                if (mounted) {
                                   ScaffoldMessenger.of(context).showSnackBar(
                                     SnackBar(content: Text('Lỗi tải CV: $e')),
                                   );
+                                }
                               } finally {
-                                if (mounted)
+                                if (mounted) {
                                   setState(() => uploadingCv = false);
+                                }
                               }
                             },
                     ),
@@ -925,10 +943,11 @@ class _HomeScreenState extends State<HomeScreen> {
             if (cvName != null) 'cvName': cvName,
           });
 
-      if (mounted)
+      if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(content: Text('Đã gửi hồ sơ (id: ${docRef.id})')),
         );
+      }
       // notify applicant about successful application
       try {
         await notificationService.sendNotificationToUser(
@@ -939,10 +958,11 @@ class _HomeScreenState extends State<HomeScreen> {
       } catch (_) {}
     } on FirebaseException catch (e, st) {
       debugPrint('Apply FirebaseException: ${e.code} ${e.message}\n$st');
-      if (mounted)
+      if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(content: Text('Lỗi gửi hồ sơ: ${e.message ?? e.code}')),
         );
+      }
       // notify applicant about failure
       try {
         await notificationService.sendNotificationToUser(
@@ -953,10 +973,11 @@ class _HomeScreenState extends State<HomeScreen> {
       } catch (_) {}
     } catch (e, st) {
       debugPrint('Apply unexpected: $e\n$st');
-      if (mounted)
+      if (mounted) {
         ScaffoldMessenger.of(
           context,
         ).showSnackBar(const SnackBar(content: Text('Không thể gửi hồ sơ')));
+      }
       try {
         await notificationService.sendNotificationToUser(
           toUid: currentUser.uid,
@@ -1059,10 +1080,11 @@ class _HomeScreenState extends State<HomeScreen> {
       _scrollToJobsTop();
     } catch (e) {
       debugPrint('Load page error: $e');
-      if (mounted)
+      if (mounted) {
         ScaffoldMessenger.of(
           context,
         ).showSnackBar(SnackBar(content: Text('Lỗi tải trang: $e')));
+      }
     } finally {
       if (mounted) setState(() => _isLoadingPage = false);
     }
@@ -1098,22 +1120,24 @@ class _HomeScreenState extends State<HomeScreen> {
       final jobsCtx = _jobsSectionKey.currentContext;
       if (jobsCtx == null) {
         // fallback: scroll to top
-        if (_mainScrollCtrl.hasClients)
+        if (_mainScrollCtrl.hasClients) {
           _mainScrollCtrl.animateTo(
             0,
             duration: const Duration(milliseconds: 300),
             curve: Curves.easeOut,
           );
+        }
         return;
       }
       final box = jobsCtx.findRenderObject() as RenderBox?;
       if (box == null || !_mainScrollCtrl.hasClients) {
-        if (_mainScrollCtrl.hasClients)
+        if (_mainScrollCtrl.hasClients) {
           _mainScrollCtrl.animateTo(
             0,
             duration: const Duration(milliseconds: 300),
             curve: Curves.easeOut,
           );
+        }
         return;
       }
 

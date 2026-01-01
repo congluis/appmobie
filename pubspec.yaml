@@ -18,28 +18,28 @@ dependencies:
   cloud_firestore: ^5.4.4
   image_picker: ^0.8.7
   http: ^1.5.0
-
-  # update firebase_storage to be compatible with firebase_core ^3.x
   firebase_storage: ^12.4.10
-
-  # UI
   google_fonts: ^6.2.1
-
-  # Firebase core + auth
   firebase_core: ^3.6.0
   firebase_auth: ^5.3.1
-
-  # Lưu an toàn
   flutter_secure_storage: ^9.2.2
-  # Open URLs (used by admin to open CV links)
   url_launcher: ^6.1.7
+
 dev_dependencies:
   flutter_test:
     sdk: flutter
   flutter_lints: ^5.0.0
+  flutter_launcher_icons: ^0.14.3
+
+flutter_launcher_icons:
+  android: true
+  image_path: assets/icons/base_app_icon.png
+  adaptive_icon_foreground: assets/icons/android_foreground.png
+  adaptive_icon_background: "#FFFFFF"
+  adaptive_icon_monochrome: assets/icons/android_monochrome.png
 
 flutter:
   uses-material-design: true
   assets:
     - .env
-
+    - assets/icons/
