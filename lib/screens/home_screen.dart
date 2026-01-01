@@ -158,8 +158,8 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   Future<void> _pickAndUploadAvatar(File pickedFile) async {
-    final user = FirebaseAuth.instance.currentUser;
-    if (user == null) {
+    final currentUser = FirebaseAuth.instance.currentUser;
+    if (currentUser == null) {
       if (mounted)
         ScaffoldMessenger.of(
           context,
@@ -169,11 +169,13 @@ class _HomeScreenState extends State<HomeScreen> {
 
     try {
       // upload to Cloudinary
+      final uniqueId =
+          '${currentUser.uid}_${DateTime.now().millisecondsSinceEpoch}';
       final cloudUrl = await _uploadToCloudinary(
         path: pickedFile.path,
         folder: 'avatars',
-        publicId: user.uid,
-        filename: 'avatar_${user.uid}.jpg',
+        publicId: uniqueId,
+        filename: 'avatar_${uniqueId}.jpg',
       );
 
       if (cloudUrl == null) {
@@ -184,20 +186,35 @@ class _HomeScreenState extends State<HomeScreen> {
         return;
       }
 
-      await user.updatePhotoURL(cloudUrl);
-      await user.reload();
-      // evict cached image and bump cache buster so UI shows updated avatar
+      final prevUrl = currentUser.photoURL;
+      await currentUser.updatePhotoURL(cloudUrl);
+      await currentUser.reload();
+      // evict cached images (old + new) and update local `user` + cache buster
+      try {
+        if (prevUrl != null) await NetworkImage(prevUrl).evict();
+      } catch (_) {}
       try {
         await NetworkImage(cloudUrl).evict();
       } catch (_) {}
+
+      // additionally clear the in-memory image cache to force reload
+      try {
+        PaintingBinding.instance.imageCache.clear();
+      } catch (_) {}
+
       if (mounted)
         setState(() {
+          user = FirebaseAuth.instance.currentUser;
           _avatarCacheBuster = DateTime.now().millisecondsSinceEpoch;
         });
+
+      // debug: print and show the updated photoURL so we can verify it's changed
+      final newUrl = FirebaseAuth.instance.currentUser?.photoURL ?? cloudUrl;
+      debugPrint('Avatar updated - new photoURL: $newUrl');
       if (mounted)
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Đã cập nhật ảnh đại diện')),
-        );
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text('Đã cập nhật ảnh đại diện')));
       // send a notification to the user about avatar update (optional)
       try {
         final uid = FirebaseAuth.instance.currentUser?.uid;
