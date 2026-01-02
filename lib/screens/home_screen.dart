@@ -1303,7 +1303,7 @@ class _HomeScreenState extends State<HomeScreen> {
             // ),
             QuickAction(
               icon: Icons.description_outlined,
-              label: 'Tạo CV',
+              label: 'Tạo CV ',
               onTap: () => Navigator.pushNamed(context, '/create-cv'),
             ),
           ],

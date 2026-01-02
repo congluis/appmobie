@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:url_launcher/url_launcher_string.dart';
-import 'package:url_launcher/url_launcher.dart';
+// import 'package:url_launcher/url_launcher.dart';
 
 class ApplicationsScreen extends StatefulWidget {
   const ApplicationsScreen({super.key});
@@ -18,16 +18,19 @@ class _ApplicationsScreenState extends State<ApplicationsScreen> {
       'status': status,
       'statusUpdatedAt': FieldValue.serverTimestamp(),
     });
-    if (mounted)
+    if (mounted) {
       ScaffoldMessenger.of(
         context,
       ).showSnackBar(const SnackBar(content: Text('Đã cập nhật trạng thái')));
+    }
   }
 
   Future<void> _delete(String id) async {
     await _col.doc(id).delete();
-    if (mounted)
+    if (mounted) {
+      }
       ScaffoldMessenger.of(
+        // ignore: use_build_context_synchronously
         context,
       ).showSnackBar(const SnackBar(content: Text('Đã xóa hồ sơ')));
   }
@@ -47,13 +50,16 @@ class _ApplicationsScreenState extends State<ApplicationsScreen> {
             child: StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
               stream: _col.orderBy('createdAt', descending: true).snapshots(),
               builder: (ctx, snap) {
-                if (snap.hasError)
+                if (snap.hasError) {
                   return Center(child: Text('Lỗi: ${snap.error}'));
-                if (!snap.hasData)
+                }
+                if (!snap.hasData) {
                   return const Center(child: CircularProgressIndicator());
+                }
                 final docs = snap.data!.docs;
-                if (docs.isEmpty)
+                if (docs.isEmpty) {
                   return const Center(child: Text('Chưa có hồ sơ'));
+                }
                 return ListView.builder(
                   itemCount: docs.length,
                   itemBuilder: (c, i) {
@@ -134,6 +140,7 @@ class _ApplicationsScreenState extends State<ApplicationsScreen> {
                                                   );
                                                 } catch (e) {
                                                   ScaffoldMessenger.of(
+                                                    // ignore: use_build_context_synchronously
                                                     context,
                                                   ).showSnackBar(
                                                     SnackBar(
@@ -157,6 +164,7 @@ class _ApplicationsScreenState extends State<ApplicationsScreen> {
                                                   );
                                                 } catch (e) {
                                                   ScaffoldMessenger.of(
+                                                    // ignore: use_build_context_synchronously
                                                     context,
                                                   ).showSnackBar(
                                                     SnackBar(

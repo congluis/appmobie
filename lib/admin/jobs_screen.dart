@@ -16,10 +16,11 @@ class _JobsScreenState extends State<JobsScreen> {
 
   Future<void> _deleteJob(String id) async {
     await _col.doc(id).delete();
-    if (mounted)
+    if (mounted) {
       ScaffoldMessenger.of(
         context,
       ).showSnackBar(const SnackBar(content: Text('Đã xóa việc')));
+    }
   }
 
   Future<void> _showAddEdit([Job? job]) async {
@@ -83,16 +84,18 @@ class _JobsScreenState extends State<JobsScreen> {
 
     if (job == null) {
       await _col.add(data);
-      if (mounted)
+      if (mounted) {
         ScaffoldMessenger.of(
           context,
         ).showSnackBar(const SnackBar(content: Text('Đã thêm việc')));
+      }
     } else {
       await _col.doc(job.id).update(data);
-      if (mounted)
+      if (mounted) {
         ScaffoldMessenger.of(
           context,
         ).showSnackBar(const SnackBar(content: Text('Đã cập nhật việc')));
+      }
     }
   }
 
@@ -137,10 +140,12 @@ class _JobsScreenState extends State<JobsScreen> {
             child: StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
               stream: _col.orderBy('createdAt', descending: true).snapshots(),
               builder: (ctx, snap) {
-                if (snap.hasError)
+                if (snap.hasError) {
                   return Center(child: Text('Lỗi: ${snap.error}'));
-                if (!snap.hasData)
+                }
+                if (!snap.hasData) {
                   return const Center(child: CircularProgressIndicator());
+                }
                 final docs = snap.data!.docs;
                 var jobs = docs
                     .map((d) => Job.fromMap(d.id, d.data()))
