@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'theme.dart';
 import 'routes.dart';
@@ -35,6 +36,12 @@ class MyApp extends StatelessWidget {
           // nếu muốn route mặc định kiểm tra auth -> làm RootScreen trong routes
           onUnknownRoute: (settings) =>
               MaterialPageRoute(builder: (_) => const LoginScreen()),
+          localizationsDelegates: const [
+            GlobalMaterialLocalizations.delegate,
+            GlobalWidgetsLocalizations.delegate,
+            GlobalCupertinoLocalizations.delegate,
+          ],
+          supportedLocales: const [Locale('vi', 'VN'), Locale('en', 'US')],
         );
       },
     );

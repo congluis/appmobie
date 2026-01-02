@@ -20,7 +20,7 @@ class Routes {
   static const createCv = '/create-cv';
   static const myCvs = '/my-cvs';
   static const adminCvs = '/admin-cvs';
-
+static const QuickAction = '/quick-action';
   static Map<String, WidgetBuilder> get map {
     final m = <String, WidgetBuilder>{
       splash: (_) => const SplashScreen(),

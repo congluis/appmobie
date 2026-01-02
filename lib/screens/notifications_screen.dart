@@ -12,6 +12,7 @@ class NotificationsScreen extends StatefulWidget {
 class _NotificationsScreenState extends State<NotificationsScreen> {
   User? _user;
   bool _showAll = false; // false = only unread, true = all
+  DateTime? _selectedDate; // null = no date filter
 
   @override
   void initState() {
@@ -21,6 +22,26 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
       if (!mounted) return;
       setState(() => _user = u);
     });
+  }
+
+  Future<void> _pickDate() async {
+    final picked = await showDatePicker(
+      context: context,
+      initialDate: _selectedDate ?? DateTime.now(),
+      firstDate: DateTime(2020),
+      lastDate: DateTime.now(),
+      // Bỏ locale nếu không cần tiếng Việt
+      helpText: 'Chọn ngày',
+      cancelText: 'Hủy',
+      confirmText: 'Chọn',
+    );
+    if (picked != null) {
+      setState(() => _selectedDate = picked);
+    }
+  }
+
+  void _clearDateFilter() {
+    setState(() => _selectedDate = null);
   }
 
   @override
@@ -52,7 +73,36 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
           return const Center(child: CircularProgressIndicator());
         }
 
-        final docs = snap.data?.docs ?? [];
+        var docs = snap.data?.docs ?? [];
+
+        // Apply date filter if selected
+        if (_selectedDate != null) {
+          final startOfDay = DateTime(
+            _selectedDate!.year,
+            _selectedDate!.month,
+            _selectedDate!.day,
+          );
+          final endOfDay = DateTime(
+            _selectedDate!.year,
+            _selectedDate!.month,
+            _selectedDate!.day,
+            23,
+            59,
+            59,
+            999,
+          );
+
+          docs = docs.where((d) {
+            final data = d.data();
+            final ts = data['createdAt'] as Timestamp?;
+            if (ts == null) return false;
+            final date = DateTime.fromMillisecondsSinceEpoch(
+              ts.millisecondsSinceEpoch,
+            ).toLocal();
+            return date.isAfter(startOfDay.subtract(const Duration(seconds: 1))) &&
+                date.isBefore(endOfDay.add(const Duration(seconds: 1)));
+          }).toList();
+        }
 
         // If the current query returned empty, check if there are any
         // notifications at all (read or unread). If none exist, show
@@ -80,58 +130,15 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
               // (e.g., no unread). Show the toggle buttons and a message.
               return Column(
                 children: [
-                  Padding(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 12,
-                      vertical: 8,
+                  _buildFilterButtons(),
+                  Expanded(
+                    child: Center(
+                      child: Text(
+                        _selectedDate != null
+                            ? 'Không có thông báo trong ngày này'
+                            : 'Không có thông báo chưa đọc',
+                      ),
                     ),
-                    child: Row(
-                      mainAxisAlignment: MainAxisAlignment.end,
-                      children: [
-                        TextButton(
-                          onPressed: () => setState(() => _showAll = false),
-                          style: TextButton.styleFrom(
-                            backgroundColor: !_showAll
-                                ? Theme.of(context).colorScheme.primaryContainer
-                                : null,
-                            foregroundColor: Theme.of(
-                              context,
-                            ).colorScheme.onSurface,
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 12,
-                              vertical: 8,
-                            ),
-                            shape: RoundedRectangleBorder(
-                              borderRadius: BorderRadius.circular(8),
-                            ),
-                          ),
-                          child: const Text('Chỉ chưa đọc'),
-                        ),
-                        const SizedBox(width: 8),
-                        TextButton(
-                          onPressed: () => setState(() => _showAll = true),
-                          style: TextButton.styleFrom(
-                            backgroundColor: _showAll
-                                ? Theme.of(context).colorScheme.primaryContainer
-                                : null,
-                            foregroundColor: Theme.of(
-                              context,
-                            ).colorScheme.onSurface,
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 12,
-                              vertical: 8,
-                            ),
-                            shape: RoundedRectangleBorder(
-                              borderRadius: BorderRadius.circular(8),
-                            ),
-                          ),
-                          child: const Text('Tất cả'),
-                        ),
-                      ],
-                    ),
-                  ),
-                  const Expanded(
-                    child: Center(child: Text('Không có thông báo chưa đọc')),
                   ),
                 ],
               );
@@ -224,52 +231,7 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
 
         return Column(
           children: [
-            // toggle buttons: Unread / All
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-              child: Row(
-                mainAxisAlignment: MainAxisAlignment.end,
-                children: [
-                  // button: only unread
-                  TextButton(
-                    onPressed: () => setState(() => _showAll = false),
-                    style: TextButton.styleFrom(
-                      backgroundColor: !_showAll
-                          ? Theme.of(context).colorScheme.primaryContainer
-                          : null,
-                      foregroundColor: Theme.of(context).colorScheme.onSurface,
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 12,
-                        vertical: 8,
-                      ),
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(8),
-                      ),
-                    ),
-                    child: const Text('Chỉ chưa đọc'),
-                  ),
-                  const SizedBox(width: 8),
-                  // button: all
-                  TextButton(
-                    onPressed: () => setState(() => _showAll = true),
-                    style: TextButton.styleFrom(
-                      backgroundColor: _showAll
-                          ? Theme.of(context).colorScheme.primaryContainer
-                          : null,
-                      foregroundColor: Theme.of(context).colorScheme.onSurface,
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 12,
-                        vertical: 8,
-                      ),
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(8),
-                      ),
-                    ),
-                    child: const Text('Tất cả'),
-                  ),
-                ],
-              ),
-            ),
+            _buildFilterButtons(),
             Expanded(
               child: ListView.builder(
                 itemCount: items.length,
@@ -279,6 +241,99 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
           ],
         );
       },
+    );
+  }
+
+  Widget _buildFilterButtons() {
+    return Column(
+      children: [
+        // Read/Unread toggle buttons
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+          child: Row(
+            mainAxisAlignment: MainAxisAlignment.end,
+            children: [
+              TextButton(
+                onPressed: () => setState(() => _showAll = false),
+                style: TextButton.styleFrom(
+                  backgroundColor: !_showAll
+                      ? Theme.of(context).colorScheme.primaryContainer
+                      : null,
+                  foregroundColor: Theme.of(context).colorScheme.onSurface,
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 12,
+                    vertical: 8,
+                  ),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(8),
+                  ),
+                ),
+                child: const Text('Chỉ chưa đọc'),
+              ),
+              const SizedBox(width: 8),
+              TextButton(
+                onPressed: () => setState(() => _showAll = true),
+                style: TextButton.styleFrom(
+                  backgroundColor: _showAll
+                      ? Theme.of(context).colorScheme.primaryContainer
+                      : null,
+                  foregroundColor: Theme.of(context).colorScheme.onSurface,
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 12,
+                    vertical: 8,
+                  ),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(8),
+                  ),
+                ),
+                child: const Text('Tất cả'),
+              ),
+            ],
+          ),
+        ),
+        // Date filter section
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 12),
+          child: Row(
+            children: [
+              const Icon(Icons.calendar_today, size: 18),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  _selectedDate != null
+                      ? 'Ngày: ${_selectedDate!.day}/${_selectedDate!.month}/${_selectedDate!.year}'
+                      : 'Tất cả các ngày',
+                  style: Theme.of(context).textTheme.bodyMedium,
+                ),
+              ),
+              if (_selectedDate != null)
+                IconButton(
+                  icon: const Icon(Icons.clear, size: 20),
+                  onPressed: _clearDateFilter,
+                  tooltip: 'Xóa bộ lọc',
+                  padding: EdgeInsets.zero,
+                  constraints: const BoxConstraints(),
+                ),
+              const SizedBox(width: 8),
+              TextButton.icon(
+                onPressed: _pickDate,
+                icon: const Icon(Icons.filter_list, size: 18),
+                label: const Text('Chọn ngày'),
+                style: TextButton.styleFrom(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 12,
+                    vertical: 8,
+                  ),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(8),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+        const Divider(height: 1),
+      ],
     );
   }
 

@@ -1286,19 +1286,21 @@ class _HomeScreenState extends State<HomeScreen> {
           spacing: 12,
           runSpacing: 12,
           children: [
-            const QuickAction(icon: Icons.note_alt_outlined, label: 'Ghi chú'),
-            const QuickAction(
-              icon: Icons.photo_library_outlined,
-              label: 'Thư viện',
-            ),
-            const QuickAction(
-              icon: Icons.notifications_none,
-              label: 'Thông báo',
-            ),
-            const QuickAction(
-              icon: Icons.analytics_outlined,
-              label: 'Thống kê',
-            ),
+            // const QuickAction(
+            //   icon: Icons.note_alt_outlined, 
+            //   label: 'Ghi chú'),
+            // const QuickAction(
+            //   icon: Icons.photo_library_outlined,
+            //   label: 'Thư viện',
+            // ),
+            // const QuickAction(
+            //   icon: Icons.notifications_none,
+            //   label: 'Thông báo',
+            // ),
+            // const QuickAction(
+            //   icon: Icons.analytics_outlined,
+            //   label: 'Thống kê',
+            // ),
             QuickAction(
               icon: Icons.description_outlined,
               label: 'Tạo CV',
