@@ -10,6 +10,7 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:file_picker/file_picker.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import '../models/job.dart';
 import '../widgets/quickaction.dart';
@@ -1303,7 +1304,7 @@ class _HomeScreenState extends State<HomeScreen> {
             // ),
             QuickAction(
               icon: Icons.description_outlined,
-              label: 'Tạo CV ',
+              label: 'Tạo CV',
               onTap: () => Navigator.pushNamed(context, '/create-cv'),
             ),
           ],
@@ -1313,76 +1314,163 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   Widget _buildJobsList() {
-    final currentJobs = _cachedPages.isNotEmpty
-        ? _cachedPages[_currentPage]
-        : <Job>[];
+  final currentJobs = _cachedPages.isNotEmpty
+      ? _cachedPages[_currentPage]
+      : <Job>[];
 
-    return Column(
-      key: _jobsSectionKey,
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Text('Việc làm', style: Theme.of(context).textTheme.titleMedium),
-        const SizedBox(height: 12),
-        if (_isLoadingPage && _cachedPages.isEmpty)
-          const Center(child: CircularProgressIndicator()),
-        if (!_isLoadingPage && _cachedPages.isEmpty)
-          const Text('Chưa có việc làm'),
-        Column(
-          children: currentJobs.map((job) {
-            return Card(
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(16),
-              ),
-              child: ListTile(
-                leading: CircleAvatar(
-                  child: Text(job.company.isNotEmpty ? job.company[0] : 'C'),
-                ),
-                title: Text(
-                  job.title.isNotEmpty ? job.title : '(Không tiêu đề)',
-                ),
-                subtitle: Text(
-                  job.location.isNotEmpty ? job.location : 'Mô tả ngắn gọn...',
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                ),
-                trailing: Text(
-                  job.salary,
-                  style: Theme.of(context).textTheme.bodySmall,
-                ),
-                onTap: () => _showJobDetail(job),
-              ),
-            );
-          }).toList(),
-        ),
-        const SizedBox(height: 12),
-        Row(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            OutlinedButton(
-              onPressed: _currentPage > 0 && !_isLoadingPage ? _goPrev : null,
-              child: const Text('Trước'),
+  return Column(
+    key: _jobsSectionKey,
+    crossAxisAlignment: CrossAxisAlignment.start,
+    children: [
+      Text('Việc làm', style: Theme.of(context).textTheme.titleMedium),
+      const SizedBox(height: 12),
+      if (_isLoadingPage && _cachedPages.isEmpty)
+        const Center(child: CircularProgressIndicator()),
+      if (!_isLoadingPage && _cachedPages.isEmpty)
+        const Text('Chưa có việc làm'),
+      Column(
+        children: currentJobs.map((job) {
+          return Card(
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(16),
             ),
-            const SizedBox(width: 12),
-            Text('Trang ${_currentPage + 1}'),
-            const SizedBox(width: 12),
-            OutlinedButton(
-              onPressed:
-                  (!_isLoadingPage &&
-                      (_currentPage < _cachedPages.length - 1 || _hasMore))
-                  ? _goNext
-                  : null,
-              child: const Text('Tiếp'),
+            child: ListTile(
+              leading: CircleAvatar(
+                child: Text(job.company.isNotEmpty ? job.company[0] : 'C'),
+              ),
+              title: Text(
+                job.title.isNotEmpty ? job.title : '(Không tiêu đề)',
+              ),
+              subtitle: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    job.company,
+                    style: TextStyle(
+                      color: Theme.of(context).textTheme.bodySmall?.color,
+                    ),
+                  ),
+                  const SizedBox(height: 4),
+                  Text(
+                    job.location.isNotEmpty ? job.location : 'Mô tả ngắn gọn...',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                  const SizedBox(height: 4),
+                  Text(
+                    job.salary,
+                    style: TextStyle(
+                      color: Theme.of(context).colorScheme.primary,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ],
+              ),
+              trailing: IconButton(
+                icon: Icon(
+                  job.isFavorite ? Icons.favorite : Icons.favorite_border,
+                  color: job.isFavorite ? Colors.red : null,
+                ),
+                onPressed: () => _toggleFavorite(job),
+              ),
+              onTap: () => _showJobDetail(job),
             ),
-          ],
-        ),
-        if (_isLoadingPage)
-          const Padding(
-            padding: EdgeInsets.only(top: 8),
-            child: LinearProgressIndicator(),
+          );
+        }).toList(),
+      ),
+      const SizedBox(height: 12),
+      Row(
+        mainAxisAlignment: MainAxisAlignment.center,
+        children: [
+          OutlinedButton(
+            onPressed: _currentPage > 0 && !_isLoadingPage ? _goPrev : null,
+            child: const Text('Trước'),
           ),
-      ],
-    );
+          const SizedBox(width: 12),
+          Text('Trang ${_currentPage + 1}'),
+          const SizedBox(width: 12),
+          OutlinedButton(
+            onPressed:
+                (!_isLoadingPage &&
+                    (_currentPage < _cachedPages.length - 1 || _hasMore))
+                ? _goNext
+                : null,
+            child: const Text('Tiếp'),
+          ),
+        ],
+      ),
+      if (_isLoadingPage)
+        const Padding(
+          padding: EdgeInsets.only(top: 8),
+          child: LinearProgressIndicator(),
+        ),
+    ],
+  );
+}
+
+// Thêm hàm toggle favorite
+void _toggleFavorite(Job job) {
+  setState(() {
+    job.isFavorite = !job.isFavorite;
+  });
+  
+  // TODO: Lưu trạng thái favorite vào database hoặc SharedPreferences
+  // Ví dụ:
+  // _saveFavoriteToFirestore(job.id, job.isFavorite);
+  // hoặc
+  // _saveFavoriteToLocal(job.id, job.isFavorite);
+}
+
+// Optional: Lưu vào Firestore
+Future<void> _saveFavoriteToFirestore(String jobId, bool isFavorite) async {
+  try {
+    final userId = FirebaseAuth.instance.currentUser?.uid;
+    if (userId == null) return;
+    
+    if (isFavorite) {
+      // Thêm vào collection favorites
+      await FirebaseFirestore.instance
+          .collection('users')
+          .doc(userId)
+          .collection('favorites')
+          .doc(jobId)
+          .set({
+        'jobId': jobId,
+        'createdAt': FieldValue.serverTimestamp(),
+      });
+    } else {
+      // Xóa khỏi favorites
+      await FirebaseFirestore.instance
+          .collection('users')
+          .doc(userId)
+          .collection('favorites')
+          .doc(jobId)
+          .delete();
+    }
+  } catch (e) {
+    print('Error saving favorite: $e');
   }
+}
+
+// Optional: Lưu vào SharedPreferences
+Future<void> _saveFavoriteToLocal(String jobId, bool isFavorite) async {
+  try {
+    final prefs = await SharedPreferences.getInstance();
+    final favorites = prefs.getStringList('favorite_jobs') ?? [];
+    
+    if (isFavorite) {
+      if (!favorites.contains(jobId)) {
+        favorites.add(jobId);
+      }
+    } else {
+      favorites.remove(jobId);
+    }
+    
+    await prefs.setStringList('favorite_jobs', favorites);
+  } catch (e) {
+    print('Error saving favorite locally: $e');
+  }
+}
 
   @override
   Widget build(BuildContext context) {
