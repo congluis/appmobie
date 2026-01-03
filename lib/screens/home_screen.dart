@@ -1338,7 +1338,7 @@ class _HomeScreenState extends State<HomeScreen> {
             ),
             QuickAction(
               icon: _showFavoritesOnly ? Icons.favorite : Icons.favorite_border,
-              label: 'Việc làm yêu thích',
+              label: 'Việc làm đã quan tâm',
               onTap: () async {
                 setState(() => _showFavoritesOnly = !_showFavoritesOnly);
                 if (_showFavoritesOnly) {
