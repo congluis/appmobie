@@ -46,6 +46,8 @@ class _HomeScreenState extends State<HomeScreen> {
   int? _salaryMin; // assumed in same unit as displayed (e.g., millions)
   int? _salaryMax;
   Timer? _searchDebounce;
+  bool _showFavoritesOnly = false;
+  bool _showAppliedOnly = false;
 
   // scroll control: để điều hướng khi đổi trang (không bị cuộn sâu)
   final ScrollController _mainScrollCtrl = ScrollController();
@@ -1030,6 +1032,17 @@ class _HomeScreenState extends State<HomeScreen> {
         return Job.fromMap(d.id, data);
       }).toList();
 
+      // mark favorites based on local storage
+      try {
+        final prefs = await SharedPreferences.getInstance();
+        final favs = prefs.getStringList('favorite_jobs') ?? [];
+        if (favs.isNotEmpty) {
+          for (final j in jobs) {
+            if (favs.contains(j.id)) j.isFavorite = true;
+          }
+        }
+      } catch (_) {}
+
       // client-side filters: company/location substring match (partial)
       if (_filterCompany != null && _filterCompany!.isNotEmpty) {
         final fc = _filterCompany!.toLowerCase();
@@ -1288,7 +1301,7 @@ class _HomeScreenState extends State<HomeScreen> {
           runSpacing: 12,
           children: [
             // const QuickAction(
-            //   icon: Icons.note_alt_outlined, 
+            //   icon: Icons.note_alt_outlined,
             //   label: 'Ghi chú'),
             // const QuickAction(
             //   icon: Icons.photo_library_outlined,
@@ -1307,6 +1320,34 @@ class _HomeScreenState extends State<HomeScreen> {
               label: 'Tạo CV',
               onTap: () => Navigator.pushNamed(context, '/create-cv'),
             ),
+            QuickAction(
+              icon: _showAppliedOnly ? Icons.work : Icons.work_outline,
+              label: 'Việc đã ứng tuyển',
+              onTap: () async {
+                // ensure mutual exclusivity with favorites-only
+                setState(() {
+                  _showAppliedOnly = !_showAppliedOnly;
+                  if (_showAppliedOnly) _showFavoritesOnly = false;
+                });
+                if (_showAppliedOnly) {
+                  await _loadAppliedJobs();
+                } else {
+                  _clearCacheAndReload();
+                }
+              },
+            ),
+            QuickAction(
+              icon: _showFavoritesOnly ? Icons.favorite : Icons.favorite_border,
+              label: 'Việc làm yêu thích',
+              onTap: () async {
+                setState(() => _showFavoritesOnly = !_showFavoritesOnly);
+                if (_showFavoritesOnly) {
+                  await _loadFavorites();
+                } else {
+                  _clearCacheAndReload();
+                }
+              },
+            ),
           ],
         ),
       ],
@@ -1314,163 +1355,309 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   Widget _buildJobsList() {
-  final currentJobs = _cachedPages.isNotEmpty
-      ? _cachedPages[_currentPage]
-      : <Job>[];
+    final currentJobs = _cachedPages.isNotEmpty
+        ? _cachedPages[_currentPage]
+        : <Job>[];
 
-  return Column(
-    key: _jobsSectionKey,
-    crossAxisAlignment: CrossAxisAlignment.start,
-    children: [
-      Text('Việc làm', style: Theme.of(context).textTheme.titleMedium),
-      const SizedBox(height: 12),
-      if (_isLoadingPage && _cachedPages.isEmpty)
-        const Center(child: CircularProgressIndicator()),
-      if (!_isLoadingPage && _cachedPages.isEmpty)
-        const Text('Chưa có việc làm'),
-      Column(
-        children: currentJobs.map((job) {
-          return Card(
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(16),
-            ),
-            child: ListTile(
-              leading: CircleAvatar(
-                child: Text(job.company.isNotEmpty ? job.company[0] : 'C'),
+    return Column(
+      key: _jobsSectionKey,
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text('Việc làm', style: Theme.of(context).textTheme.titleMedium),
+        const SizedBox(height: 12),
+        if (_isLoadingPage && _cachedPages.isEmpty)
+          const Center(child: CircularProgressIndicator()),
+        if (!_isLoadingPage && _cachedPages.isEmpty)
+          const Text('Chưa có việc làm'),
+        Column(
+          children: currentJobs.map((job) {
+            return Card(
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(16),
               ),
-              title: Text(
-                job.title.isNotEmpty ? job.title : '(Không tiêu đề)',
-              ),
-              subtitle: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    job.company,
-                    style: TextStyle(
-                      color: Theme.of(context).textTheme.bodySmall?.color,
-                    ),
-                  ),
-                  const SizedBox(height: 4),
-                  Text(
-                    job.location.isNotEmpty ? job.location : 'Mô tả ngắn gọn...',
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                  const SizedBox(height: 4),
-                  Text(
-                    job.salary,
-                    style: TextStyle(
-                      color: Theme.of(context).colorScheme.primary,
-                      fontWeight: FontWeight.w600,
-                    ),
-                  ),
-                ],
-              ),
-              trailing: IconButton(
-                icon: Icon(
-                  job.isFavorite ? Icons.favorite : Icons.favorite_border,
-                  color: job.isFavorite ? Colors.red : null,
+              child: ListTile(
+                leading: CircleAvatar(
+                  child: Text(job.company.isNotEmpty ? job.company[0] : 'C'),
                 ),
-                onPressed: () => _toggleFavorite(job),
+                title: Text(
+                  job.title.isNotEmpty ? job.title : '(Không tiêu đề)',
+                ),
+                subtitle: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      job.company,
+                      style: TextStyle(
+                        color: Theme.of(context).textTheme.bodySmall?.color,
+                      ),
+                    ),
+                    const SizedBox(height: 4),
+                    Text(
+                      job.location.isNotEmpty
+                          ? job.location
+                          : 'Mô tả ngắn gọn...',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                    const SizedBox(height: 4),
+                    Text(
+                      job.salary,
+                      style: TextStyle(
+                        color: Theme.of(context).colorScheme.primary,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ],
+                ),
+                trailing: IconButton(
+                  icon: Icon(
+                    job.isFavorite ? Icons.favorite : Icons.favorite_border,
+                    color: job.isFavorite ? Colors.red : null,
+                  ),
+                  onPressed: () => _toggleFavorite(job),
+                ),
+                onTap: () => _showJobDetail(job),
               ),
-              onTap: () => _showJobDetail(job),
+            );
+          }).toList(),
+        ),
+        const SizedBox(height: 12),
+        Row(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            OutlinedButton(
+              onPressed: _currentPage > 0 && !_isLoadingPage ? _goPrev : null,
+              child: const Text('Trước'),
+            ),
+            const SizedBox(width: 12),
+            Text('Trang ${_currentPage + 1}'),
+            const SizedBox(width: 12),
+            OutlinedButton(
+              onPressed:
+                  (!_isLoadingPage &&
+                      (_currentPage < _cachedPages.length - 1 || _hasMore))
+                  ? _goNext
+                  : null,
+              child: const Text('Tiếp'),
+            ),
+          ],
+        ),
+        if (_isLoadingPage)
+          const Padding(
+            padding: EdgeInsets.only(top: 8),
+            child: LinearProgressIndicator(),
+          ),
+      ],
+    );
+  }
+
+  // Thêm hàm toggle favorite
+  void _toggleFavorite(Job job) {
+    setState(() {
+      job.isFavorite = !job.isFavorite;
+    });
+
+    // persist locally
+    _saveFavoriteToLocal(job.id, job.isFavorite);
+
+    // persist to firestore for logged in users
+    if (FirebaseAuth.instance.currentUser != null) {
+      _saveFavoriteToFirestore(job.id, job.isFavorite);
+    }
+
+    // if we're viewing favorites-only and user un-favorites the job,
+    // remove it from the current list immediately
+    if (_showFavoritesOnly && !job.isFavorite) {
+      setState(() {
+        if (_cachedPages.isNotEmpty) {
+          _cachedPages[_currentPage] = _cachedPages[_currentPage]
+              .where((j) => j.id != job.id)
+              .toList();
+        }
+      });
+    }
+  }
+
+  // Optional: Lưu vào Firestore
+  Future<void> _saveFavoriteToFirestore(String jobId, bool isFavorite) async {
+    try {
+      final userId = FirebaseAuth.instance.currentUser?.uid;
+      if (userId == null) return;
+
+      if (isFavorite) {
+        // Thêm vào collection favorites
+        await FirebaseFirestore.instance
+            .collection('users')
+            .doc(userId)
+            .collection('favorites')
+            .doc(jobId)
+            .set({'jobId': jobId, 'createdAt': FieldValue.serverTimestamp()});
+      } else {
+        // Xóa khỏi favorites
+        await FirebaseFirestore.instance
+            .collection('users')
+            .doc(userId)
+            .collection('favorites')
+            .doc(jobId)
+            .delete();
+      }
+    } catch (e) {
+      print('Error saving favorite: $e');
+    }
+  }
+
+  // Optional: Lưu vào SharedPreferences
+  Future<void> _saveFavoriteToLocal(String jobId, bool isFavorite) async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final favorites = prefs.getStringList('favorite_jobs') ?? [];
+
+      if (isFavorite) {
+        if (!favorites.contains(jobId)) {
+          favorites.add(jobId);
+        }
+      } else {
+        favorites.remove(jobId);
+      }
+
+      await prefs.setStringList('favorite_jobs', favorites);
+    } catch (e) {
+      print('Error saving favorite locally: $e');
+    }
+  }
+
+  // Load favorite jobs (when user taps quick action)
+  Future<void> _loadFavorites() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final favIds = prefs.getStringList('favorite_jobs') ?? [];
+      if (favIds.isEmpty) {
+        setState(() {
+          _cachedPages.clear();
+          _cachedPages.add(<Job>[]);
+          _pageLastDocs.clear();
+          _pageLastDocs.add(null);
+          _currentPage = 0;
+          _hasMore = false;
+        });
+        return;
+      }
+
+      // Firestore limits whereIn to 10 items per query; batch if needed
+      final batches = <List<String>>[];
+      for (var i = 0; i < favIds.length; i += 10) {
+        batches.add(
+          favIds.sublist(i, i + 10 > favIds.length ? favIds.length : i + 10),
+        );
+      }
+
+      final jobs = <Job>[];
+      for (final batch in batches) {
+        final snap = await FirebaseFirestore.instance
+            .collection('JobCareers')
+            .where(FieldPath.documentId, whereIn: batch)
+            .get();
+        for (final d in snap.docs) {
+          final j = Job.fromMap(d.id, d.data());
+          j.isFavorite = true;
+          jobs.add(j);
+        }
+      }
+
+      // keep as single page
+      setState(() {
+        _cachedPages.clear();
+        _cachedPages.add(jobs);
+        _pageLastDocs.clear();
+        _pageLastDocs.add(null);
+        _currentPage = 0;
+        _hasMore = false;
+      });
+    } catch (e, st) {
+      debugPrint('Load favorites error: $e\n$st');
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Không thể tải việc làm yêu thích: $e')),
+        );
+      }
+    }
+  }
+
+  // Load applied jobs for current user
+  Future<void> _loadAppliedJobs() async {
+    try {
+      final currentUser = FirebaseAuth.instance.currentUser;
+      if (currentUser == null) {
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(
+              content: Text('Vui lòng đăng nhập để xem việc đã ứng tuyển'),
             ),
           );
-        }).toList(),
-      ),
-      const SizedBox(height: 12),
-      Row(
-        mainAxisAlignment: MainAxisAlignment.center,
-        children: [
-          OutlinedButton(
-            onPressed: _currentPage > 0 && !_isLoadingPage ? _goPrev : null,
-            child: const Text('Trước'),
-          ),
-          const SizedBox(width: 12),
-          Text('Trang ${_currentPage + 1}'),
-          const SizedBox(width: 12),
-          OutlinedButton(
-            onPressed:
-                (!_isLoadingPage &&
-                    (_currentPage < _cachedPages.length - 1 || _hasMore))
-                ? _goNext
-                : null,
-            child: const Text('Tiếp'),
-          ),
-        ],
-      ),
-      if (_isLoadingPage)
-        const Padding(
-          padding: EdgeInsets.only(top: 8),
-          child: LinearProgressIndicator(),
-        ),
-    ],
-  );
-}
-
-// Thêm hàm toggle favorite
-void _toggleFavorite(Job job) {
-  setState(() {
-    job.isFavorite = !job.isFavorite;
-  });
-  
-  // TODO: Lưu trạng thái favorite vào database hoặc SharedPreferences
-  // Ví dụ:
-  // _saveFavoriteToFirestore(job.id, job.isFavorite);
-  // hoặc
-  // _saveFavoriteToLocal(job.id, job.isFavorite);
-}
-
-// Optional: Lưu vào Firestore
-Future<void> _saveFavoriteToFirestore(String jobId, bool isFavorite) async {
-  try {
-    final userId = FirebaseAuth.instance.currentUser?.uid;
-    if (userId == null) return;
-    
-    if (isFavorite) {
-      // Thêm vào collection favorites
-      await FirebaseFirestore.instance
-          .collection('users')
-          .doc(userId)
-          .collection('favorites')
-          .doc(jobId)
-          .set({
-        'jobId': jobId,
-        'createdAt': FieldValue.serverTimestamp(),
-      });
-    } else {
-      // Xóa khỏi favorites
-      await FirebaseFirestore.instance
-          .collection('users')
-          .doc(userId)
-          .collection('favorites')
-          .doc(jobId)
-          .delete();
-    }
-  } catch (e) {
-    print('Error saving favorite: $e');
-  }
-}
-
-// Optional: Lưu vào SharedPreferences
-Future<void> _saveFavoriteToLocal(String jobId, bool isFavorite) async {
-  try {
-    final prefs = await SharedPreferences.getInstance();
-    final favorites = prefs.getStringList('favorite_jobs') ?? [];
-    
-    if (isFavorite) {
-      if (!favorites.contains(jobId)) {
-        favorites.add(jobId);
+        }
+        setState(() {
+          _cachedPages.clear();
+          _cachedPages.add(<Job>[]);
+          _pageLastDocs.clear();
+          _pageLastDocs.add(null);
+          _currentPage = 0;
+          _hasMore = false;
+        });
+        return;
       }
-    } else {
-      favorites.remove(jobId);
+
+      final snap = await FirebaseFirestore.instance
+          .collection('JobApplications')
+          .where('applicantId', isEqualTo: currentUser.uid)
+          .orderBy('createdAt', descending: true)
+          .get();
+
+      final apps = snap.docs;
+      final jobs = <Job>[];
+      for (final d in apps) {
+        final data = d.data();
+        final jobId = (data['jobId'] as String?) ?? '';
+        final title = (data['jobTitle'] as String?) ?? '';
+        final company = (data['jobCompany'] as String?) ?? '';
+        final location = (data['jobLocation'] as String?) ?? '';
+        final j = Job(
+          id: jobId.isNotEmpty ? jobId : d.id,
+          company: company,
+          title: title,
+          location: location,
+          salary: '',
+          description: '',
+          isFavorite: false,
+        );
+        jobs.add(j);
+      }
+
+      // mark favorites based on local storage
+      try {
+        final prefs = await SharedPreferences.getInstance();
+        final favs = prefs.getStringList('favorite_jobs') ?? [];
+        for (final j in jobs) {
+          if (favs.contains(j.id)) j.isFavorite = true;
+        }
+      } catch (_) {}
+
+      setState(() {
+        _cachedPages.clear();
+        _cachedPages.add(jobs);
+        _pageLastDocs.clear();
+        _pageLastDocs.add(null);
+        _currentPage = 0;
+        _hasMore = false;
+      });
+    } catch (e, st) {
+      debugPrint('Load applied jobs error: $e\n$st');
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Không thể tải việc đã ứng tuyển: $e')),
+        );
+      }
     }
-    
-    await prefs.setStringList('favorite_jobs', favorites);
-  } catch (e) {
-    print('Error saving favorite locally: $e');
   }
-}
 
   @override
   Widget build(BuildContext context) {

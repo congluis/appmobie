@@ -1,23 +1,30 @@
 rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
-    // Helper: admin check (available to all matches)
+
+    // ========= Helper functions =========
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
     function isAdmin() {
-      return request.auth != null && (
+      return isSignedIn() && (
         (request.auth.token.admin == true)
-        || get(/databases/$(database)/documents/admin/$(request.auth.uid)).exists()
+        || exists(/databases/$(database)/documents/admin/$(request.auth.uid))
       );
     }
 
-    // Specific rules for JobCareers collection
+    // ========= 1. Collection admin =========
+    match /admin/{uid} {
+      allow read: if isSignedIn();
+      allow create, update, delete: if isSignedIn() && request.auth.uid == uid;
+    }
+
+    // ========= 2. Collection JobCareers =========
     match /JobCareers/{jobId} {
-      // Public read access
       allow read: if true;
 
-      // Allow create if the authenticated user is the owner (ownerId == auth.uid)
-      // OR the authenticated user is an admin (custom claim or exists in /admin/{uid}).
-      // Also require the expected fields and basic types.
-      allow create: if request.auth != null
+      allow create: if isSignedIn()
         && (
           request.resource.data.ownerId == request.auth.uid
           || isAdmin()
@@ -28,64 +35,59 @@ service cloud.firestore {
         && request.resource.data.Location is string
         && request.resource.data.Salary is string;
 
-      // Allow update/delete by the document owner OR by admin users (custom claim or admin doc)
-      allow update, delete: if request.auth != null
-        && (
-          resource.data.ownerId == request.auth.uid
-          || isAdmin()
-        );
+      // allow update/delete by owner or admin
+      allow update, delete: if isSignedIn() && (
+        resource.data.ownerId == request.auth.uid || isAdmin()
+      );
     }
 
-    // Rules for job applications: allow authenticated users to CREATE an application
-    // for a job, requiring that the applicantId equals the authenticated UID.
-    match /JobApplications/{appId} {
-      // allow anyone to read applications? By default only allow applicant and admins
-      allow read: if request.auth != null && (
-        resource.data.applicantId == request.auth.uid || isAdmin()
-      );
+    // ========= 3. Favorites =========
+    // Store favorites under users/{userId}/favorites/{favId}
+    match /users/{userId}/favorites/{favId} {
+      allow read: if isSignedIn() && (request.auth.uid == userId || isAdmin());
+      allow create: if isSignedIn()
+        && request.auth.uid == userId
+        && request.resource.data.jobId is string
+        && request.resource.data.jobId.size() > 0;
+      allow delete: if isSignedIn() && request.auth.uid == userId;
+      allow update: if false;
+    }
 
-      allow create: if request.auth != null
+    // ========= 4. Collection JobApplications =========
+    match /JobApplications/{appId} {
+      allow read: if isSignedIn() && (resource.data.applicantId == request.auth.uid || isAdmin());
+      allow create: if isSignedIn()
         && request.resource.data.applicantId == request.auth.uid
         && request.resource.data.keys().hasAll(['jobId','applicantId','applicantName','applicantEmail','createdAt'])
         && request.resource.data.jobId is string
         && request.resource.data.applicantId is string
         && request.resource.data.applicantEmail is string;
-
-      // allow the applicant or admin to update status or delete (optional)
-      allow update, delete: if request.auth != null && (
-        resource.data.applicantId == request.auth.uid || isAdmin()
-      );
+      allow update, delete: if isSignedIn() && (resource.data.applicantId == request.auth.uid || isAdmin());
     }
 
-    // Fallback: allow public reads but deny writes to other paths
+    // ========= 5. Collection notifications =========
+    match /notifications/{notifId} {
+      allow create: if isSignedIn() && isAdmin();
+      allow read: if isSignedIn() && (isAdmin() || resource.data.toUid == request.auth.uid);
+      allow update, delete: if isSignedIn() && isAdmin();
+    }
+
+    // ========= 6. Collection cvs =========
+    match /cvs/{cvId} {
+      allow read: if isSignedIn() && (resource.data.ownerId == request.auth.uid || isAdmin());
+      allow create: if isSignedIn()
+        && request.resource.data.ownerId == request.auth.uid
+        && request.resource.data.keys().hasAll(['name','email','summary','ownerId','createdAt'])
+        && request.resource.data.name is string
+        && request.resource.data.email is string
+        && request.resource.data.summary is string;
+      allow update, delete: if isSignedIn() && (resource.data.ownerId == request.auth.uid || isAdmin());
+    }
+
+    // ========= 7. FALLBACK (must be last) =========
     match /{document=**} {
       allow read: if true;
       allow write: if false;
     }
-
-      // ========= 5. Collection cvs =========
-      // Lưu CV của user. Mỗi document có ownerId = uid của người tạo.
-      match /cvs/{cvId} {
-        // Người sở hữu CV hoặc admin có thể đọc
-        allow read: if isSignedIn() && (
-          resource.data.ownerId == request.auth.uid
-          || isAdmin()
-        );
-
-        // Tạo CV: phải đăng nhập và ownerId trong payload phải bằng uid hiện tại.
-        // Yêu cầu một số field cơ bản và kiểu dữ liệu.
-        allow create: if isSignedIn()
-          && request.resource.data.ownerId == request.auth.uid
-          && request.resource.data.keys().hasAll(['name','email','summary','ownerId','createdAt'])
-          && request.resource.data.name is string
-          && request.resource.data.email is string
-          && request.resource.data.summary is string;
-
-        // Cập nhật / xóa: chỉ chủ sở hữu hoặc admin
-        allow update, delete: if isSignedIn() && (
-          resource.data.ownerId == request.auth.uid
-          || isAdmin()
-        );
-      }
   }
 }
